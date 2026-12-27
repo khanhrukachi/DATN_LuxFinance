@@ -58,35 +58,35 @@
 - Màn hình thống kê & báo cáo
 - Màn hình phân tích AI
 - Màn hình hồ sơ cá nhân
-- Màn hình cài đặt  
-  ![Screenshot_20260114_212804](https://github.com/user-attachments/assets/0932c9f1-dbff-4a07-86a2-b03a275d901b)
-  ![Screenshot_20260114_212812](https://github.com/user-attachments/assets/8ec2f74c-e1cc-46eb-88d8-18127362769e)
-  ![Screenshot_20260114_212827](https://github.com/user-attachments/assets/282d9926-cc24-45c6-951e-77b1c962746f)
-  ![Screenshot_20260114_212849](https://github.com/user-attachments/assets/9072e489-5f04-4203-b808-59eb30ebd094)
-  ![Screenshot_20260114_212942](https://github.com/user-attachments/assets/7d278b2d-40f3-4212-b397-aac3d407d1cd)
-  ![Screenshot_20260125_131939](https://github.com/user-attachments/assets/6a3d725f-ce35-472b-a754-8384057dea80)
-  ![Screenshot_20260125_135710](https://github.com/user-attachments/assets/fbfbb7e0-6cfd-4400-902c-86ba3027a0c4)
-  ![Screenshot_20260114_213450](https://github.com/user-attachments/assets/632cc0dd-8d04-4a27-8374-e6bab63a576c)
-  ![Screenshot_20260114_213456](https://github.com/user-attachments/assets/72160e47-74b6-413f-902b-0f15ed961952)
-  ![Screenshot_20260114_213656](https://github.com/user-attachments/assets/bd6942e7-c66f-4419-a365-84a0cf4cf71d)
-  ![Screenshot_20260114_213715](https://github.com/user-attachments/assets/86dac0fe-dc26-4ad9-a717-bcf89918e6aa)
-  ![Screenshot_20260114_213743](https://github.com/user-attachments/assets/cded4e37-8851-4806-886f-52b48de6a29b)
-  ![Screenshot_20260114_213749](https://github.com/user-attachments/assets/7b7de338-29f5-45be-a2d4-8d107923a0fa)
-  ![Screenshot_20260114_213756](https://github.com/user-attachments/assets/19a01880-9e17-462a-aefc-8ab8450c27d2)
-  ![Screenshot_20260114_213802](https://github.com/user-attachments/assets/be7748ae-dfce-4cf3-b003-520df75c9a50)
-  ![Screenshot_20260114_213809](https://github.com/user-attachments/assets/5da2a794-0a32-4b7d-936a-b29035b77906)
-  ![Screenshot_20260114_221410](https://github.com/user-attachments/assets/df1fb239-c8e1-4255-b611-18b188c6b972)
-  ![Screenshot_20260114_222210](https://github.com/user-attachments/assets/3dd6a721-5a93-4a00-afa4-2128ac608e13)
-  ![Screenshot_20260114_222216](https://github.com/user-attachments/assets/83388a30-42d3-484f-914e-d2f7bafd186d)
-  ![Screenshot_20260114_231529](https://github.com/user-attachments/assets/a4775bfe-ff3f-4996-8ee8-b672225998d6)
-  ![Screenshot_20260114_232332](https://github.com/user-attachments/assets/b6df8059-8aa3-4699-99c3-e0972b779948)
-  ![Screenshot_20260114_234700](https://github.com/user-attachments/assets/605681f5-18a7-46e2-a3fb-d01ee70ccd29)
-  ![Screenshot_20260114_234737](https://github.com/user-attachments/assets/76c1507b-a53e-48a3-b6fc-61da4c342cd4)
-  ![Screenshot_20260125_140540](https://github.com/user-attachments/assets/b3586610-db43-4b6b-ae94-b0a7c7224c38)
-  ![Screenshot_20260125_143946](https://github.com/user-attachments/assets/4c737c2b-e606-4f9c-9bdb-69f56eb5cdfb)
-  ![Screenshot_20260125_145809](https://github.com/user-attachments/assets/7092f51c-5a23-46bd-a474-f0e53256725f)
-  ![Screenshot_20260125_145825](https://github.com/user-attachments/assets/4a889054-dc78-4fd6-bed4-bb40439e4e66)
-  ![Screenshot_20260125_150824](https://github.com/user-attachments/assets/b50868d8-8a6b-42ba-a00e-81d4aca8977a)
+- Màn hình cài đặt
+
+<img width="720" height="1600" alt="Screenshot_20261227_234259 1" src="https://github.com/user-attachments/assets/4ddd51be-1ba1-4c78-97e3-a2951aab3795" />
+<img width="720" height="1600" alt="Screenshot_20261227_234303 1" src="https://github.com/user-attachments/assets/f9c7b962-7315-48d2-ae3a-98dd7d4a1bd7" />
+<img width="720" height="1600" alt="Screenshot_20261227_234556 1" src="https://github.com/user-attachments/assets/dc9e5712-7d7f-4a18-ad76-8826c7ea85ca" />
+<img width="720" height="1600" alt="Screenshot_20261227_234611 1" src="https://github.com/user-attachments/assets/570dafd0-ad14-4bdf-84f3-ffd46dc64fb1" />
+<img width="720" height="1600" alt="Screenshot_20261227_234907 1" src="https://github.com/user-attachments/assets/d4e01866-3f8b-424f-9264-4b67ba621242" />
+<img width="720" height="1600" alt="Screenshot_20261227_234618 1" src="https://github.com/user-attachments/assets/4d706075-615c-40e2-aab1-8d234f5ae4e6" />
+<img width="720" height="1600" alt="Screenshot_20261227_234832 1" src="https://github.com/user-attachments/assets/b7e3f9e8-3801-4e01-b96b-1a1351a103ef" />
+<img width="720" height="1600" alt="Screenshot_20261227_234654 1" src="https://github.com/user-attachments/assets/7ac1a0b3-2c13-4239-8c0f-3e6c16ca24fa" />
+<img width="720" height="1600" alt="Screenshot_20261227_234659 1" src="https://github.com/user-attachments/assets/c3939254-4da0-4fa3-877d-05f2c058a9fd" />
+<img width="720" height="1600" alt="Screenshot_20261227_235453 1" src="https://github.com/user-attachments/assets/9be49804-0078-4416-a03a-7529056093f5" />
+<img width="720" height="1600" alt="Screenshot_20261227_235457 1" src="https://github.com/user-attachments/assets/66cb51dc-6034-4f94-9ee2-ef5ddccb7a64" />
+<img width="720" height="1600" alt="Screenshot_20261227_234704 1" src="https://github.com/user-attachments/assets/0b01b112-aaaa-4482-a2fe-a2e8ae324f51" />
+<img width="720" height="1600" alt="Screenshot_20261227_235543 1" src="https://github.com/user-attachments/assets/29ec968c-f8fb-4e3b-a97d-a423da3775a1" />
+<img width="720" height="1600" alt="Screenshot_20261227_235553 1" src="https://github.com/user-attachments/assets/95c95a06-c651-420d-af7a-edd13b61c68c" />
+<img width="720" height="1600" alt="Screenshot_20261227_235629 1" src="https://github.com/user-attachments/assets/50bfee3e-ed06-4065-9510-26abe86c3643" />
+<img width="720" height="1600" alt="Screenshot_20261227_234708 1" src="https://github.com/user-attachments/assets/61ee44f6-91bc-4241-96f8-a5eca7795b3d" />
+<img width="720" height="1600" alt="Screenshot_20261227_234713 1" src="https://github.com/user-attachments/assets/4f62cfc8-954f-4331-8430-412ec82487cb" />
+<img width="720" height="1600" alt="Screenshot_20261227_234717 1" src="https://github.com/user-attachments/assets/e4513f3a-6640-4c0e-b31e-a4375bbe82da" />
+<img width="720" height="1600" alt="Screenshot_20261227_234721 1" src="https://github.com/user-attachments/assets/13e7ea67-1113-4363-b937-01715a541459" />
+<img width="720" height="1600" alt="Screenshot_20261227_234733 1" src="https://github.com/user-attachments/assets/a993c293-22b5-4fbe-b628-382e78580fa2" />
+<img width="720" height="1600" alt="Screenshot_20261227_234736 1" src="https://github.com/user-attachments/assets/e89555e0-55f2-4344-9b50-d458b6cc95c7" />
+<img width="720" height="1600" alt="Screenshot_20261227_234800 1" src="https://github.com/user-attachments/assets/2babb550-5081-4870-9675-f527ada74f68" />
+<img width="720" height="1600" alt="Screenshot_20261227_234806 1" src="https://github.com/user-attachments/assets/55f20b1f-a2bc-4cc4-86bc-8c6ccad565ab" />
+<img width="720" height="1600" alt="Screenshot_20261227_234815 1" src="https://github.com/user-attachments/assets/f43af183-60d7-465d-93ee-3d5d13e9256c" />
+<img width="720" height="1600" alt="Screenshot_20261227_234819 1" src="https://github.com/user-attachments/assets/39226498-9664-454b-8b33-9ed592dab4d2" />
+<img width="720" height="1600" alt="Screenshot_20261227_234824 1" src="https://github.com/user-attachments/assets/15441d1e-c868-49a7-b4d5-ed7c2229ba35" />
+<img width="720" height="1600" alt="Screenshot_20261227_234852 1" src="https://github.com/user-attachments/assets/701bbde8-b073-4ce7-94dd-19f47f012a05" />
 
 ---
 
@@ -120,13 +120,7 @@ python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 ---
 ### Chạy server admin backend
 
-source .venv/Scripts/activate
-export AI_ANALYSIS_API_BASE_URL="https://datn-luxfinance.onrender.com"
-export GOOGLE_APPLICATION_CREDENTIALS='E:/DATN/Admin/firebase-service-account.json'
-GOOGLE_APPLICATION_CREDENTIALS=E:/DATN/Admin/firebase-service-account.json
-AI_ANALYSIS_API_BASE_URL=https://datn-luxfinance.onrender.com
-
-python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ---
 
 
