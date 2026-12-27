@@ -7,36 +7,31 @@ class ItemOnBoarding extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.max,
-        children: [
-          const SizedBox(height: 20),
-          Text(
-            AppLocalizations.of(context).translate(item["title"]!),
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            AppLocalizations.of(context).translate(item["content"]!),
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 16),
-          ),
-          const SizedBox(height: 20),
-          const Spacer(),
-          Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: Colors.black54),
+    final tr = AppLocalizations.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
+        child: Column(
+          children: [
+            Text(
+              tr.translate(item['title']!),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
             ),
-            child: Image.asset(
-              item["image"]!,
-              fit: BoxFit.fitHeight,
-              height: MediaQuery.of(context).size.height - 300,
+            const SizedBox(height: 12),
+            Text(
+              tr.translate(item['content']!),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16),
             ),
-          ),
-          const Spacer(),
-        ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: (constraints.maxHeight - 140).clamp(80.0, 650.0).toDouble(),
+              child: Image.asset(item['image']!, fit: BoxFit.contain),
+            ),
+          ],
+        ),
       ),
     );
   }

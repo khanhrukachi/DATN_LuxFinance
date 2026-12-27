@@ -5,7 +5,7 @@
 - **Sinh viên thực hiện:** Phạm Quốc Khánh
 - **Ngành:** Công nghệ Thông tin
 - **Trường:** Trường Đại học Giao Thông Vận Tải – Phân hiệu TP. Hồ Chí Minh
-- **Năm thực hiện:** 2025 – 2026
+- **Năm thực hiện:** 2026 – 2027
 
 ---
 
@@ -102,15 +102,15 @@ git clone https://github.com/your-username/personal-financial-management.git
 
 ### Tạo môi trường ảo
 
-python -m venv venv          
+python -m venv venv
 ---
 ### Kích hoạt môi trường ảo
 
-venv\Scripts\activate         
+venv\Scripts\activate
 ---
 ### Cài đặt thư viện cần thiết
 
-pip install -r requirements.txt    
+pip install -r requirements.txt
 ---
 ### Chạy server backend
 
@@ -131,7 +131,7 @@ python -m uvicorn main:app --host 127.0.0.1 --port 8000
 flutter clean
 ---
 ### Cài đặt dependencies
- 
+
 flutter pub get
 ---
 ### Kiểm tra thiết bị

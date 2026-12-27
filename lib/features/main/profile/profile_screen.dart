@@ -367,7 +367,6 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Widget _buildLogoutButton(bool isDarkMode) => Material(
     color: Colors.transparent,
-
     borderRadius: BorderRadius.circular(14),
     clipBehavior: Clip.antiAlias,
     child: Ink(
@@ -377,25 +376,74 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
       child: InkWell(
         onTap: () async {
-          await NotificationService().clearSession();
-          await FirebaseAuth.instance.signOut();
-          await GoogleSignIn().signOut();
-          await FacebookAuth.instance.logOut();
+          loadingAnimation(context);
+
+          try {
+            await NotificationService().clearSession();
+            await FirebaseAuth.instance.signOut();
+
+            try {
+              await GoogleSignIn().signOut();
+            } catch (e) {
+              debugPrint('Google signOut error: $e');
+            }
+
+            try {
+              await FacebookAuth.instance.logOut();
+            } catch (e) {
+              debugPrint('Facebook signOut error: $e');
+            }
+
+          } catch (e) {
+            if (!mounted) return;
+
+            Navigator.pop(context);
+
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  AppLocalizations.of(context)
+                      .translate('something_went_wrong'),
+                ),
+              ),
+            );
+
+            debugPrint('Logout error: $e');
+            return;
+          }
+
           if (!mounted) return;
-          Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+
+          Navigator.pushNamedAndRemoveUntil(
+            context,
+            '/login',
+                (route) => false,
+          );
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 16,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.logout_rounded, color: Color(0xFF073D43), size: 21),
+              const Icon(
+                Icons.logout_rounded,
+                color: Color(0xFF073D43),
+                size: 21,
+              ),
               const SizedBox(width: 10),
-              Flexible(child: Text(
-                AppLocalizations.of(context).translate('logout'),
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700,
-                    color: Color(0xFF073D43)),
-              )),
+              Flexible(
+                child: Text(
+                  AppLocalizations.of(context).translate('logout'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF073D43),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
