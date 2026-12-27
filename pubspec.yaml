@@ -50,7 +50,7 @@ dependencies:
   # ============================================================
   # LOCAL STORAGE
   # ============================================================
-  shared_preferences: ^2.3.3
+  shared_preferences: ^2.5.6
 
   # ============================================================
   # INTERNATIONALIZATION
@@ -102,6 +102,7 @@ dependencies:
   # NOTIFICATIONS
   # ============================================================
   flutter_local_notifications: ^18.0.1
+  flutter_markdown: ^0.7.7+1
 
 
 dev_dependencies:

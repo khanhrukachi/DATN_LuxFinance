@@ -5,6 +5,7 @@ import {
   onAuthStateChanged,
   signOut,
   getIdTokenResult,
+  sendPasswordResetEmail,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore,
@@ -39,6 +40,7 @@ const configured = Boolean(
   !firebaseConfig.apiKey.startsWith("YOUR_") &&
   firebaseConfig.projectId,
 );
+let management=freshManagement();
 let auth,
   db,
   epoch = 0,
@@ -150,6 +152,9 @@ async function load() {
     );
     render();
     await loadExtras();
+    if (state.page === "accounts") await loadAccounts();
+    if (state.page === "budgets") await loadBudgets();
+    if (state.page === "system") await loadSystem();
   } catch (err) {
     if (ticket === epoch) notice(errorText(err), true);
   } finally {
@@ -285,6 +290,9 @@ function render(focusId) {
   const pos = focusId ? $("#" + focusId)?.selectionStart : null;
   const titles = {
     dashboard: "Tổng quan",
+    accounts: "Tài khoản Authentication",
+    budgets: "Quản lý ngân sách",
+    system: "Cấu hình hệ thống",
     users: "Người dùng",
     transactions: "Giao dịch",
     monitor: "AI & API",
@@ -302,6 +310,7 @@ function render(focusId) {
     );
   $("#content").innerHTML = {
     dashboard,
+    accounts, budgets, system,
     users,
     transactions,
     monitor,
@@ -312,6 +321,7 @@ function render(focusId) {
   }[state.page]();
   bind();
   bindExtras();
+  bindManagement();
   if (focusId) {
     const input = $("#" + focusId);
     input?.focus();
@@ -323,6 +333,9 @@ function navigate(page) {
   state.pageNumber = 1;
   render();
   if (page === "review") loadReview();
+  if (page === "accounts") loadAccounts();
+  if (page === "budgets") loadBudgets();
+  if (page === "system") loadSystem();
 }
 function bind() {
   document
@@ -661,6 +674,7 @@ if (configured)
     analysisBusy = false;
     analysisSelection = { uid: "", month: localDay(new Date()).slice(0, 7) };
     state.admin = false;
+    management = freshManagement();
     extra = {
       status: null,
       evaluations: [],
@@ -758,8 +772,9 @@ async function api(path, options = {}) {
   try {
     const token = await user.getIdToken();
     if (ticket !== epoch) throw Error("Phiên đăng nhập đã thay đổi.");
+    const endpoint = adminConfig.apiBaseUrl.replace(/\/$/, "") + "/api/v1/admin" + path;
     const response = await fetch(
-      adminConfig.apiBaseUrl.replace(/\/$/, "") + "/api/v1/admin" + path,
+      endpoint,
       {
         method: options.method || "GET",
         signal: controller.signal,
@@ -773,9 +788,11 @@ async function api(path, options = {}) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       const error = Error(
-        typeof data.detail === "string"
+        (typeof data.detail === "string"
           ? data.detail
-          : "Yêu cầu quản trị thất bại (" + response.status + ").",
+          : "Yêu cầu quản trị thất bại") +
+          " [" + response.status + " · " + (options.method || "GET") + " " + new URL(endpoint, location.href).pathname + "]" +
+          (response.status === 404 && (!data.detail || data.detail === "Not Found") ? " Kiểm tra backend đúng phiên bản tại cổng 8000 và API trong /docs." : ""),
       );
       error.status = response.status;
       throw error;
@@ -880,14 +897,19 @@ function monitor() {
     ),
   )}</section>`;
 }
+function pushStatus(p) {
+  if (!p) return "Thông báo cũ: chưa gửi FCM";
+  const label = {sending:"Đang gửi / chưa có kết quả", no_devices:"Không có token thiết bị", accepted:"FCM đã chấp nhận", partial:"Gửi một phần", failed:"FCM từ chối", unknown:"Chưa xác định kết quả", legacy:"Thông báo cũ"}[p.status] || p.status;
+  return `${label} · ${p.accepted ?? "—"} thành công / ${p.failed ?? "—"} lỗi / ${p.unknown ?? "—"} chưa rõ · ${p.usersWithoutToken ?? "—"} người thiếu token` + (Object.keys(p.errors || {}).length ? " · " + Object.keys(p.errors).join(", ") : "");
+}
 function notifications() {
   return `${backendNotice()}<div class="hero"><div><span class="eyebrow">COMMUNICATIONS</span><h3>Thông báo từ LuxFinance</h3><p>Gửi vào hộp thông báo trong ứng dụng. Xem lại nội dung và người nhận trước khi gửi.</p></div><button class="primary" id="composeNotification">+ Soạn thông báo</button></div><section class="card"><h3>Lịch sử gửi</h3>${table(
     ["Tiêu đề", "Người nhận", "Người gửi", "Thời gian", "Trạng thái"],
     extra.campaigns.map(
       (v) =>
-        `<tr><td><b>${e(v.title)}</b><small>${e(v.body)}</small></td><td>${e(v.recipientCount)}</td><td>${e(v.actorEmail || v.actorUid)}</td><td>${e(at(v.createdAt))}</td><td>${badge("Đã ghi vào hộp thông báo", "green")}</td></tr>`,
+        `<tr><td><b>${e(v.title)}</b><small>${e(v.body)}</small></td><td>${e(v.recipientCount)}</td><td>${e(v.actorEmail || v.actorUid)}</td><td>${e(at(v.createdAt))}</td><td>${badge("Đã lưu inbox", "green") + `<small>${e(pushStatus(v.push))}</small>`}</td></tr>`,
     ),
-  )}<p class="muted">Tối đa 100 đợt gần nhất. Trạng thái này không xác nhận thiết bị đã nhận push hoặc người dùng đã đọc.</p></section>`;
+  )}<p class="muted">Tối đa 100 đợt gần nhất. FCM chấp nhận không đồng nghĩa điện thoại đã hiển thị hoặc người dùng đã đọc.</p></section>`;
 }
 function audit() {
   const list = extra.logs.filter(
@@ -902,7 +924,7 @@ function audit() {
     ["Thời điểm", "Người thực hiện", "Thao tác", "Đối tượng", "Chi tiết"],
     p.visible.map(
       (v) =>
-        `<tr><td>${e(at(v.createdAt))}</td><td>${e(v.actorEmail || v.actorUid)}</td><td>${e({ profile_update: "Cập nhật hồ sơ", transaction_update: "Sửa ghi chú giao dịch", account_status: "Đổi trạng thái tài khoản", notification_send: "Gửi thông báo", ai_analysis_run: "Chạy phân tích AI", anomaly_label: "Gán nhãn kiểm chứng", anomaly_report: "Lập báo cáo kiểm chứng" }[v.action] || v.action)}</td><td><code>${e(v.targetId)}</code></td><td>${e(JSON.stringify(v.details || {}))}</td></tr>`,
+        `<tr><td>${e(at(v.createdAt))}</td><td>${e(v.actorEmail || v.actorUid)}</td><td>${e({ profile_update: "Cập nhật hồ sơ", transaction_update: "Sửa ghi chú giao dịch", account_status: "Đổi trạng thái tài khoản", session_revoke: "Thu hồi phiên", budget_update: "Cập nhật ngân sách", notification_send: "Gửi thông báo", ai_analysis_run: "Chạy phân tích AI", anomaly_label: "Gán nhãn kiểm chứng", anomaly_report: "Lập báo cáo kiểm chứng" }[v.action] || v.action)}</td><td><code>${e(v.targetId)}</code></td><td>${e(JSON.stringify(v.details || {}))}</td></tr>`,
     ),
   )}${p.controls}`;
 }
@@ -1020,6 +1042,7 @@ function composeNotification() {
         api("/notifications", {
           method: "POST",
           body: { id, title, body, recipients },
+          timeoutMs: 120000,
         }),
       );
     };
@@ -1666,4 +1689,42 @@ function exportModelBundle() {
         add("cluster." + cluster.id + "." + key, cluster[key], cluster.name);
   }
   downloadReviewCsv(rows, "LuxFinance_models_" + id + ".csv");
+}
+
+function freshManagement(){return {accounts:[],token:null,next:null,history:[],search:'',budgetUid:'',budgets:[],system:null,error:'',loading:false,sequence:0,truncated:false};}
+
+async function managementLoad(page,fn){
+  const m=management, ticket=epoch, seq=++m.sequence;
+  m.loading=true;m.error='';if(state.page===page)render();
+  try {const data=await fn();if(ticket!==epoch||m!==management||seq!==m.sequence)return;return data;}
+  catch(err){if(ticket===epoch&&m===management&&seq===m.sequence)m.error=errorText(err);}
+  finally{if(ticket===epoch&&m===management&&seq===m.sequence){m.loading=false;if(state.page===page)render();}}
+}
+async function loadAccounts(){const m=management;await managementLoad('accounts',async()=>{const seq=m.sequence;const r=await api('/accounts'+(m.token?'?pageToken='+encodeURIComponent(m.token):''));if(m===management&&seq===m.sequence){m.accounts=r.items;m.next=r.nextPageToken;}});}
+async function loadBudgets(){const m=management; if(!m.budgetUid)return;await managementLoad('budgets',async()=>{const seq=m.sequence;const r=await api('/users/'+encodeURIComponent(m.budgetUid)+'/budgets');if(m===management&&seq===m.sequence){m.budgets=r.items;m.truncated=r.truncated;}});}
+async function loadSystem(){const m=management;await managementLoad('system',async()=>{const seq=m.sequence;const r=await api('/system');if(m===management&&seq===m.sequence)m.system=r;});}
+function managementNotice(){return (management.error?`<p class="inline-notice error">${e(management.error)}</p>`:'')+(management.loading?'<p class="muted" role="status">Đang tải dữ liệu…</p>':'');}
+function accounts(){const m=management;const list=m.accounts.filter(u=>fold([u.uid,u.email,u.displayName].join(' ')).includes(fold(m.search)));return `<div class="hero"><div><span class="eyebrow">IDENTITY MANAGEMENT</span><h3>Quản lý tài khoản đăng nhập</h3><p>Danh sách Firebase Authentication độc lập với hồ sơ Firestore. Tìm kiếm trong trang hiện tại.</p></div><button class="secondary" id="reloadAccounts">Tải lại</button></div>${managementNotice()}<div class="toolbar"><input id="accountSearch" placeholder="Email, tên hoặc UID" value="${e(m.search)}"></div>${table(['Tài khoản','UID','Quyền','Trạng thái','Email','Thao tác'],list.map(u=>`<tr><td><b>${e(u.email||'—')}</b><small>${e(u.displayName||'')}</small></td><td><code>${e(u.uid)}</code></td><td>${badge(u.isAdmin?'Admin':'Người dùng')}</td><td>${badge(u.disabled?'Đã khóa':'Hoạt động',u.disabled?'orange':'green')}</td><td>${badge(u.emailVerified?'Đã xác minh':'Chưa xác minh')}</td><td><button class="secondary" data-account="${e(u.uid)}">Quản lý</button></td></tr>`))}<div class="pagination"><span>${list.length} tài khoản trên trang</span><div><button id="accountsPrev" class="secondary" ${!m.history.length||m.loading?'disabled':''}>Trước</button><button id="accountsNext" class="secondary" ${!m.next||m.loading?'disabled':''}>Sau</button></div></div>`;}
+function budgets(){const m=management;return `<div class="hero"><div><span class="eyebrow">BUDGET MANAGEMENT</span><h3>Quản lý ngân sách</h3><p>Điều chỉnh hạn mức hoặc bật/tắt ngân sách hiện có. Không thay đổi số dư ví.</p></div></div><section class="card"><label>Người dùng<select id="budgetUser"><option value="">Chọn người dùng</option>${state.users.map(u=>`<option value="${e(u.id)}" ${m.budgetUid===u.id?'selected':''}>${e(u.name||u.id)}</option>`).join('')}</select></label>${managementNotice()}${m.truncated?'<p class="inline-notice">Chỉ hiển thị tối đa 500 ngân sách.</p>':''}${table(['Danh mục','Kỳ','Hạn mức','Trạng thái','Thao tác'],m.budgets.map(b=>`<tr><td>${e(b.typeName||b.categoryId||b.type)}</td><td>${e(b.month)}/${e(b.year)}</td><td>${money(b.limitMoney??b.limit)}</td><td>${badge(b.isActive===false?'Đã tắt':'Hoạt động')}</td><td><button class="secondary" data-budget="${e(b.id)}">Chỉnh sửa</button></td></tr>`))}</section>`;}
+function system(){const s=management.system;return `<div class="hero"><div><span class="eyebrow">SYSTEM CONFIGURATION</span><h3>Cấu hình và vận hành</h3><p>Cấu hình chỉ đọc, không hiển thị khóa riêng hay token.</p></div><button id="reloadSystem" class="secondary">Kiểm tra lại</button></div>${managementNotice()}<section class="card">${table(['Thông số','Giá trị'],Object.entries(s||{}).map(([k,v])=>`<tr><td>${e(k)}</td><td>${e(v)}</td></tr>`))}<p class="muted">AI được cấu hình không đồng nghĩa với server AI đang hoạt động. Dùng AI & API để kiểm tra và chạy phân tích.</p></section>`;}
+function bindManagement(){const m=management;
+  $('#reloadAccounts')?.addEventListener('click',loadAccounts);
+  $('#reloadSystem')?.addEventListener('click',loadSystem);
+  $('#accountSearch')?.addEventListener('input',ev=>{m.search=ev.target.value;render('accountSearch');});
+  $('#accountsNext')?.addEventListener('click',()=>{if(m.next){m.history.push(m.token);m.token=m.next;loadAccounts();}});
+  $('#accountsPrev')?.addEventListener('click',()=>{if(m.history.length){m.token=m.history.pop();loadAccounts();}});
+  $('#budgetUser')?.addEventListener('change',ev=>{m.sequence++;m.loading=false;m.budgetUid=ev.target.value;m.budgets=[];m.truncated=false;m.error='';render();loadBudgets();});
+  document.querySelectorAll('[data-account]').forEach(b=>b.onclick=()=>manageAccount(b.dataset.account));
+  document.querySelectorAll('[data-budget]').forEach(b=>b.onclick=()=>manageBudget(b.dataset.budget));
+}
+function manageAccount(uid){const u=management.accounts.find(x=>x.uid===uid);if(!u)return;const protectedAccount=u.isAdmin||uid===auth.currentUser.uid;
+  modal('Quản lý tài khoản',`<p><b>${e(u.email||uid)}</b></p><p class="muted">${e(uid)}</p><p>Ngày tạo: ${e(at(u.createdAt))} · Đăng nhập gần nhất: ${e(at(u.lastSignIn))}</p><div class="toolbar"><button id="accountToggle" class="secondary" ${protectedAccount?'disabled':''}>${u.disabled?'Mở khóa':'Khóa tài khoản'}</button><button id="accountRevoke" class="secondary" ${protectedAccount?'disabled':''}>Thu hồi phiên</button><button id="accountReset" class="secondary" ${!u.email||protectedAccount?'disabled':''}>Gửi email đặt lại mật khẩu</button></div><p class="muted">Tài khoản admin được bảo vệ. Token cũ có thể còn hiệu lực đến khi hết hạn ở dịch vụ không kiểm tra thu hồi.</p>`);
+  const confirmAction=(title,fn)=>{modal(title,`<form id="mgConfirm"><p>Xác nhận thao tác với <b>${e(u.email||uid)}</b>?</p><p class="form-error error"></p><button type="submit" class="primary">Xác nhận</button></form>`);$('#mgConfirm').onsubmit=ev=>{ev.preventDefault();saveForm(ev.target,fn);};};
+  $('#accountToggle').onclick=()=>confirmAction(u.disabled?'Mở khóa tài khoản':'Khóa tài khoản',()=>api('/users/'+encodeURIComponent(uid)+'/status',{method:'PATCH',body:{disabled:!u.disabled}}));
+  $('#accountRevoke').onclick=()=>confirmAction('Thu hồi phiên đăng nhập',()=>api('/users/'+encodeURIComponent(uid)+'/revoke-sessions',{method:'POST'}));
+  $('#accountReset').onclick=()=>confirmAction('Gửi email đặt lại mật khẩu',()=>sendPasswordResetEmail(auth,u.email));
+}
+function manageBudget(id){const b=management.budgets.find(x=>x.id===id),uid=management.budgetUid;if(!b)return;
+  modal('Chỉnh sửa ngân sách',`<form id="mgBudget"><p>${e(b.typeName||b.categoryId||b.type)} · ${e(b.month)}/${e(b.year)}</p><label>Hạn mức (VND)<input name="limit" type="number" min="1" max="1000000000000" step="1" required value="${e(b.limitMoney??b.limit)}"></label><label>Trạng thái<select name="active"><option value="yes" ${b.isActive!==false?'selected':''}>Hoạt động</option><option value="no" ${b.isActive===false?'selected':''}>Đã tắt</option></select></label><p class="form-error error"></p><button type="submit" class="primary">Lưu thay đổi</button></form>`);
+  $('#mgBudget').onsubmit=ev=>{ev.preventDefault();const f=new FormData(ev.target);saveForm(ev.target,()=>api('/users/'+encodeURIComponent(uid)+'/budgets/'+encodeURIComponent(id),{method:'PATCH',body:{limitMoney:Number(f.get('limit')),isActive:f.get('active')==='yes'}}));};
 }

@@ -17,10 +17,10 @@ class ChatEvidenceCard extends StatelessWidget {
     final vi = Localizations.localeOf(context).languageCode == 'vi';
     String money(dynamic n) => n is num && n.isFinite
         ? NumberFormat.currency(
-            locale: vi ? 'vi_VN' : 'en_US',
-            symbol: '₫',
-            decimalDigits: 0,
-          ).format(n)
+      locale: vi ? 'vi_VN' : 'en_US',
+      symbol: '₫',
+      decimalDigits: 0,
+    ).format(n)
         : AppLocalizations.of(context).translate('financial_chat_not_available');
     List<Map> rows(String key) => evidence[key] is List
         ? (evidence[key] as List).whereType<Map>().toList()
@@ -57,7 +57,7 @@ class ChatEvidenceCard extends StatelessWidget {
               ChatEvidenceLine(
                 title: chatCategoryLabel(context, row['budgetName'] ?? row['categoryId'] ?? row['category'], catalog: categoryCatalog),
                 body:
-                    AppLocalizations.of(context).translate('financial_chat_budget_summary').replaceAll('{spent}', money(row['spent'])).replaceAll('{limit}', money(row['limit'])).replaceAll('{remaining}', money(row['remaining'])),
+                AppLocalizations.of(context).translate('financial_chat_budget_summary').replaceAll('{spent}', money(row['spent'])).replaceAll('{limit}', money(row['limit'])).replaceAll('{remaining}', money(row['remaining'])),
               ),
           ],
         ),
@@ -88,7 +88,7 @@ class ChatEvidenceCard extends StatelessWidget {
               ChatEvidenceLine(
                 title: '${row['date'] ?? row['dateTime'] ?? row['date_time'] ?? ''}',
                 body:
-                    AppLocalizations.of(context).translate('financial_chat_forecast_summary').replaceAll('{expense}', money(row['predicted_expense'] ?? row['predictedExpense'])).replaceAll('{income}', money(row['predicted_income'] ?? row['predictedIncome'])),
+                AppLocalizations.of(context).translate('financial_chat_forecast_summary').replaceAll('{expense}', money(row['predicted_expense'] ?? row['predictedExpense'])).replaceAll('{income}', money(row['predicted_income'] ?? row['predictedIncome'])),
               ),
           ],
         ),

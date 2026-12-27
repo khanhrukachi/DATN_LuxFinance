@@ -11,23 +11,19 @@ class MonthlyComparisonChart extends StatelessWidget {
 
   final Map<String, dynamic> evidence;
 
-  double _amount(Map period) {
-    final value =
-        period['amount'] ?? period['expense'] ?? period['income'];
-
-    if (value is! num) return 0;
-    final result = value.toDouble();
-    return result.isFinite ? result : 0;
+  double? _amount(Map period, String key) {
+    final value = period[key];
+    return value is num && value.isFinite ? value.toDouble() : null;
   }
 
   @override
   Widget build(BuildContext context) {
-    final current = _amount(evidence['current'] as Map);
-    final previous = _amount(evidence['previous'] as Map);
-    final maximum = current.abs() > previous.abs()
-        ? current.abs()
-        : previous.abs();
-
+    final current = evidence['current'];
+    final previous = evidence['previous'];
+    if (current is! Map || previous is! Map) return const SizedBox.shrink();
+    final keys = ['amount', 'expense', 'income'].where((key) => _amount(current, key) != null && _amount(previous, key) != null).toList();
+    if (keys.isEmpty) return const SizedBox.shrink();
+    final vi = Localizations.localeOf(context).languageCode == 'vi';
     final textColor = Theme.of(context).colorScheme.onSurface;
 
     return Container(
@@ -51,20 +47,15 @@ class MonthlyComparisonChart extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          MonthlyComparisonBar(
-            label:
-                AppLocalizations.of(context).translate('financial_chat_previous_period').replaceAll('{start}', '${(evidence['previous'] as Map)['startDate'] ?? ''}').replaceAll('{end}', '${(evidence['previous'] as Map)['endDate'] ?? ''}'),
-            amount: previous,
-            maximum: maximum,
-            color: const Color(0xFF00A8CC),
-          ),
-          MonthlyComparisonBar(
-            label:
-                AppLocalizations.of(context).translate('financial_chat_current_period').replaceAll('{start}', '${(evidence['current'] as Map)['startDate'] ?? ''}').replaceAll('{end}', '${(evidence['current'] as Map)['endDate'] ?? ''}'),
-            amount: current,
-            maximum: maximum,
-            color: const Color(0xFF2DD8C6),
-          ),
+          for (final key in keys) ...[
+            Text(key == 'expense' ? (vi ? 'Chi tiêu' : 'Expenses') : key == 'income' ? (vi ? 'Thu nhập' : 'Income') : (vi ? 'Số tiền' : 'Amount')),
+            for (final entry in [previous, current]) MonthlyComparisonBar(
+              label: '${entry['startDate'] ?? ''} – ${entry['endDate'] ?? ''}',
+              amount: _amount(entry, key)!,
+              maximum: [_amount(previous, key)!.abs(), _amount(current, key)!.abs()].reduce((a,b) => a > b ? a : b),
+              color: identical(entry, previous) ? const Color(0xFF00A8CC) : const Color(0xFF2DD8C6),
+            ),
+          ],
         ],
       ),
     );

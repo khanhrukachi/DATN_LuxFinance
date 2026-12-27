@@ -3,6 +3,7 @@ import 'package:personal_financial_management/setting/localization/app_localizat
 import 'package:personal_financial_management/core/constants/list.dart';
 
 import 'category_matcher.dart';
+import 'transaction_relative_date.dart';
 import 'category_semantics.dart';
 import 'transaction_action_keywords.dart';
 import 'transaction_location_parser.dart';
@@ -75,7 +76,7 @@ class ChatParser {
     }
     if (RegExp(
       r'\b(bao nhieu|nhu nao|the nao|thong ke|so sanh|du bao|tong quan|how much|compare|forecast)\b',
-    ).hasMatch(folded)) {
+    ).hasMatch(_fold(_categoryText(text))) && !RegExp(r'^(?:ghi chu|note|dia diem|location)\b').hasMatch(folded)) {
       return ChatParseResult.question(
         AppLocalizations.of(context).translate('financial_secretary_analysis_guidance'),
       );
@@ -96,7 +97,7 @@ class ChatParser {
     final pendingTerm = memory.ambiguousTerm;
     final analysis = metadataOnly
         ? const CategoryAnalysis([], [], false)
-        : CategoryMatcher.analyze(categoryText);
+        : CategoryMatcher.analyze(_categoryEvidenceText(categoryText));
     final categoryReplyKeys = metadataOnly
         ? <String>[]
         : CategorySemantics.categoryReplyChoices(
@@ -228,8 +229,9 @@ class ChatParser {
       ).firstMatch(_foldKeepingOffsets(text))!;
       memory.note = text.substring(prefix.end).trim();
       memory.noteIsExplicit = true;
-    } else if (!metadataOnly && !isCategoryReply && !memory.noteIsExplicit &&
-        (memory.note.isEmpty || TransactionActionKeywords.hasPurchase(folded) || RegExp(r'\b(an|uong|ate|drank|nhan luong|received|sua thanh|change to)\b').hasMatch(folded))) {
+    } else if (!metadataOnly && !isCategoryReply &&
+        (!memory.noteIsExplicit || RegExp(r'\b(?:ghi chu|note)\s*:').hasMatch(folded)) &&
+        (memory.note.isEmpty || RegExp(r'\b(?:ghi chu|note)\s*:').hasMatch(folded) || TransactionActionKeywords.hasPurchase(folded) || RegExp(r'\b(an|uong|ate|drank|nhan|received|sua thanh|change to|kham|thay|do xang|nap tien|dong tien)\b').hasMatch(folded))) {
       memory.note = _cleanNote(text, context);
       if (RegExp(r'\b(?:ghi chu|note)\s*:').hasMatch(folded)) memory.noteIsExplicit = true;
     }
@@ -248,7 +250,8 @@ class ChatParser {
     memory.turns.add(text);
     if (memory.turns.length > 20) memory.turns.removeAt(0);
     if (ambiguousCategory) {
-      if (!isCategoryReply && analysis.canClarifySingleTerm) {
+      if (!isCategoryReply && analysis.canClarifySingleTerm &&
+          !{'loa', 'mang', 'khoa'}.contains(analysis.ambiguousTerms.first)) {
         return ChatParseResult.question(AppLocalizations.of(context).translate(
             'financial_secretary_clarify_${analysis.ambiguousTerms.first}'));
       }
@@ -351,7 +354,7 @@ class ChatParser {
       final prefixStart = (match.start - 36).clamp(0, match.start).toInt();
       final prefix = text.substring(prefixStart, match.start).toLowerCase();
       final hasPaymentMarker = RegExp(
-        r'(hết|het|tốn|ton|thanh toán|thanh toan|mất|mat|giá|gia|chi|trả|tra|cost|paid|spent)\s*$',
+        r'(?<![a-z0-9])(?:het|ton|mat|gia|chi|tra|tieu|sai|xai|bay mat|thanh toan|tong cong|tong tien|cost|paid|spent|received|nhan)\s*(?:la\s*)?[:=]?\s*$',
         caseSensitive: false,
       ).hasMatch(prefix);
 
@@ -448,20 +451,8 @@ class ChatParser {
   static DateTime? _date(String text) {
     final now = DateTime.now();
     final folded = _fold(text);
-    if (RegExp(r'\b(hôm nay|hom nay|today)\b').hasMatch(folded)) {
-      return DateTime(now.year, now.month, now.day);
-    }
-    if (RegExp(r'\b(hôm qua|hom qua|yesterday)\b').hasMatch(folded)) {
-      return DateTime(now.year, now.month, now.day - 1);
-    }
-    if (RegExp(r'\b(ngày mai|ngay mai|tomorrow)\b').hasMatch(folded)) {
-      return DateTime(now.year, now.month, now.day + 1);
-    }
-    if (RegExp(
-      r'\b(ngày kia|ngay kia|day after tomorrow)\b',
-    ).hasMatch(folded)) {
-      return DateTime(now.year, now.month, now.day + 2);
-    }
+    final relative = TransactionRelativeDate.resolve(text, now);
+    if (relative != null) return relative;
 
     var match = RegExp(
       r'\b(\d{1,2})\s*[/-]\s*(\d{1,2})(?:\s*[/-]\s*(\d{2,4}))?\b',
@@ -520,7 +511,7 @@ class ChatParser {
       'thang muoi mot': 11,
       'thang muoi hai': 12,
     };
-    for (final entry in monthNames.entries) {
+    for (final entry in (monthNames.entries.toList()..sort((a, b) => b.key.length.compareTo(a.key.length)))) {
       final monthMatch = RegExp(
         r'\b(\d{1,2})\s+' + RegExp.escape(entry.key) + r'\s*(\d{2,4})?\b',
       ).firstMatch(folded);
@@ -553,7 +544,7 @@ class ChatParser {
 
   // Match complete time tokens, including the minute suffix in 7h30p.
   static final RegExp _timePattern = RegExp(
-    r'(?<![\d/.-])(\d{1,2})\s*(?::|h|gio)\s*(\d{1,2})?\s*(?:phut|p)?\s*(sang|trua|chieu|toi|am|pm)?(?![a-z0-9])',
+    r'(?<![a-z0-9/.-])(\d{1,2})\s*(?::|h|gio)\s*(\d{1,2})?(?:\s*(?:phut|p))?(?:\s*(sang|trua|chieu|toi|am|pm))?(?![a-z0-9])',
   );
 
   static DateTime? _time(String text) {
@@ -568,7 +559,8 @@ class ChatParser {
     var hour = int.parse(match.group(1)!);
     final minute = hasSeparator ? int.tryParse(match.group(2) ?? '0') ?? 0 : 0;
     final marker = (hasSeparator ? match.group(3) : match.group(2)) ?? '';
-    if (marker.isNotEmpty && (hour < 1 || hour > 12)) return null;
+    if (marker.isNotEmpty && hour < 1) return null;
+    if (hour > 12 && {'sang', 'am', 'pm'}.contains(marker)) return null;
     if (marker == 'chieu' || marker == 'toi' || marker == 'pm') {
       if (hour < 12) hour += 12;
     } else if (marker == 'sang' || marker == 'am') {
@@ -607,6 +599,20 @@ class ChatParser {
     return text;
   }
 
+  static String _categoryEvidenceText(String text) {
+    var result = TransactionRelativeDate.strip(text);
+    for (final pattern in <RegExp>[
+      RegExp(r'\b(?:ngay\s*)?\d{1,2}\s*thang\s*\d{1,2}(?:\s*nam\s*\d{2,4})?\b'),
+      RegExp(r'\b(?:ngay\s*)?\d{1,2}\s*[/-]\s*\d{1,2}(?:\s*[/-]\s*\d{2,4})?\b'),
+      _timePattern,
+      RegExp(r'\b\d{1,2}\s+(?:sang|trua|chieu|toi|am|pm)\b'),
+      RegExp(r'\b(?:het|ton|mat|sai|xai|tieu|bay mat|gia|tong cong|tong tien)\s*(?:la\s*)?[:=]?\s*\d[\d.,]*(?:\s*(?:trieu|tr|million|k|nghin|ngan|dong|vnd|d))?(?![a-z0-9])'),
+    ]) {
+      result = _without(result, pattern);
+    }
+    return result.trim();
+  }
+
   static bool _hasMultipleAmounts(String text) {
     final money = RegExp(r'\d[\d.,]*\s*(?:trieu|tr|million|k|nghin|ngan|dong|vnd|d)(?![a-z0-9])');
     final clean = _fold(_categoryText(text));
@@ -633,7 +639,7 @@ class ChatParser {
 
   static String _cleanNote(String text, BuildContext context) {
     final explicit = RegExp(
-      r'(?:ghi chu|note)\s*[:：]\s*(.+)$',
+      r'\b(?:ghi chu|note)\s*[:：]\s*(.+)$',
     ).firstMatch(_foldKeepingOffsets(text));
     if (explicit != null) {
       return _tidyNote(
@@ -642,66 +648,51 @@ class ChatParser {
         ),
       );
     }
-    var note = _categoryText(text);
-    note = _without(note, RegExp(
-        r'^\s*(?:ghi giup toi khoan|ghi lai giup minh|ghi khoan nay nhe|them giao dich|them khoan|luu giup toi|ghi lai khoan|cho toi ghi khoan|nho ghi giup khoan|record this|please record that|please add this transaction|add a transaction|please save this|log this transaction|add this|log this|could you record this|please log a transaction)\s*[:：]?\s*'));
-    note = _without(note, RegExp(
-        r'[,;]?\s*(?:nhe|ghi lai giup toi|please record it|please save it)\s*$'));
-
-    final amount = _amount(text);
-    if (amount != null) {
-      final bare = RegExp(r'\d[\d.,]*\s*$').firstMatch(note);
-      if (bare != null && _parseNumber(bare.group(0)!.trim()) == amount) {
-        note = note.substring(0, bare.start);
-      }
-    }
-    note = _without(note, RegExp(
-        r'(?<![a-z0-9])(?:sang nay|trua nay|chieu nay|toi nay|this morning|this afternoon|this evening)(?![a-z0-9])'));
-    // Remove full date/time spans BEFORE amounts.
+    var note = TransactionRelativeDate.strip(_categoryText(text));
+    // Remove complete metadata spans before stripping conversational framing.
     for (final pattern in <RegExp>[
-      RegExp(
-        r'(?<!\d)(?:ngay\s*)?\d{1,2}\s*[/-]\s*\d{1,2}(?:\s*[/-]\s*\d{2,4})?(?!\d)',
-      ),
-      RegExp(
-        r'(?<![a-z0-9])(?:ngay\s*)?\d{1,2}\s*thang\s*\d{1,2}(?:\s*nam\s*\d{2,4})?(?!\d)',
-      ),
+      RegExp(r'(?<![a-z0-9])(?:(?:vao|luc|on)\s+)?(?:ngay\s*)?\d{1,2}\s*thang\s*(?:\d{1,2}|muoi hai|muoi mot|muoi|mot|hai|ba|tu|nam|sau|bay|tam|chin)(?:\s*(?:nam\s*)?\d{2,4})?(?![a-z0-9])'),
+      RegExp(r'(?<![a-z0-9])(?:(?:vao|on)\s+)?(?:ngay\s*)?\d{1,2}\s*[/-]\s*\d{1,2}(?:\s*[/-]\s*\d{2,4})?(?!\d)'),
       RegExp(r'(?<![a-z0-9])ngay\s*\d{1,2}(?!\d)'),
       _timePattern,
-      RegExp(
-        r'(?<![a-z0-9])\d{1,2}\s+(?:sang|trua|chieu|toi|am|pm)(?![a-z0-9])',
-      ),
-      RegExp(
-        r'(?<![a-z0-9])(?:hom nay|hom qua|ngay mai|ngay kia|today|yesterday|tomorrow)(?![a-z0-9])',
-      ),
-      RegExp(
-        r'\d[\d.,]*\s*(?:trieu|tr|million|k|nghin|ngan|dong|vnd|d)(?![a-z0-9])',
-      ),
-      RegExp(r'(?<![a-z0-9])(?:het|ton|gia|cost|paid|spent|for|of|thanh toan)\s+\d[\d.,]*'),
+      RegExp(r'(?<![a-z0-9])\d{1,2}\s+(?:sang|trua|chieu|toi|am|pm)(?![a-z0-9])'),
+      RegExp(r'(?<![a-z0-9])(?:(?:het|ton|mat|gia|sai|xai|tieu|bay mat|tong cong|tong tien|cost|paid|spent|for)\s*(?:la\s*)?[:=]?\s*)?\d[\d.,]*\s*(?:trieu|tr|million|k|nghin|ngan|dong|vnd|d)(?![a-z0-9])'),
     ]) {
       note = _without(note, pattern);
     }
-
-    note = note.replaceAll('/', ' ');
-    // Strip conversational/action prefixes only; do not delete words inside
-    // item names (for example "bánh mì", "bún bò", "cơm chiên").
-    final prefix = TransactionActionKeywords.leading;
-    while (true) {
-      final foldedNote = _foldKeepingOffsets(note);
-      if (TransactionActionKeywords.shoppingPrefixPattern.hasMatch(foldedNote)) {
-        note = _without(note, TransactionActionKeywords.shoppingPrefixPattern);
-      } else if (prefix.hasMatch(foldedNote)) {
-        note = _without(note, prefix);
-      } else {
-        break;
+    final amount = _amount(text);
+    if (amount != null) {
+      final candidates = RegExp(r'(?<![a-z0-9])\d[\d.,]*(?![a-z0-9])')
+          .allMatches(_foldKeepingOffsets(note)).toList();
+      for (final m in candidates.reversed) {
+        if (_parseNumber(m.group(0)!) != amount) continue;
+        final before = _fold(note.substring(0, m.start));
+        final after = note.substring(m.end).trim();
+        if (after.isEmpty || RegExp(r'\b(?:het|ton|mat|gia|chi|tra|tieu|sai|xai|cost|paid|spent|thanh toan)$').hasMatch(before)) {
+          note = note.replaceRange(m.start, m.end, ' ');
+          break;
+        }
       }
     }
-    note = _without(note, RegExp(
-        r'\s+(?:het|ton|gia|cost|paid|spent|luc|vao|on|at|for|of|dong)\s*$'));
-    note = note.replaceAll('/', ' ');
-    note = _tidyNote(note);
-    if (RegExp(r'^(?:sang|trua|toi|khuya)$').hasMatch(_fold(note))) {
-      return AppLocalizations.of(context).translate('financial_secretary_meal_note').replaceAll('{meal}', note);
+    // Only strip framing from the edges. Preserve mua/ăn/uống/nhận/trả.
+    final framing = RegExp(
+      r'^\s*(?:[,;:]\s*)?(?:ghi giup toi khoan|ghi lai giup minh|ghi khoan nay nhe|them giao dich|them khoan|luu giup toi|ghi lai khoan|nho ghi giup|ghi giup|ghi lai|sua thanh|change to|please record that|please log|record this|log this transaction|toi|minh|em|anh|chung toi|chung minh|i|we|vua|da|moi|just|already|di cho(?=\s+mua\b)|di sieu thi(?=\s+mua\b)|tai sieu thi(?=\s+mua\b)|di(?=\s+(?:an|uong|mua|kham|cat toc))|chi tien cho|chi cho|chi tien|spent on|paid for)(?:\s+|$)',
+    );
+    // "chi tiền mua" keeps the purchase verb.
+    note = _without(note, RegExp(r'^\s*chi tien\s+(?=mua\b)'));
+    while (true) {
+      final next = _without(note, framing);
+      if (next == note) break;
+      note = next;
     }
+    // Collapse payment/time connectors left behind by extracted spans.
+    final tail = RegExp(r'[\s,;:]+(?:vao luc|vao|luc|at|on|het|ton|mat|gia|sai|xai|tieu|bay mat|tong cong|tong tien|cost|paid|spent|for|of|nhe|a|please record it|please save it)\s*$', caseSensitive: false);
+    while (true) {
+      final next = _without(note, tail);
+      if (next == note) break;
+      note = next;
+    }
+    note = _tidyNote(note);
     return note;
   }
 

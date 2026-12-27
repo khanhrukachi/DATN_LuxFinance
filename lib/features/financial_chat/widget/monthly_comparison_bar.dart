@@ -28,7 +28,7 @@ class MonthlyComparisonBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textColor = Theme.of(context).colorScheme.onSurface;
-    final fraction = maximum == 0 ? 0.0 : amount.abs() / maximum;
+    final fraction = maximum <= 0 || !maximum.isFinite || !amount.isFinite ? 0.0 : (amount.abs() / maximum).clamp(0.0, 1.0).toDouble();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(

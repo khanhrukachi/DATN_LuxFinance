@@ -999,6 +999,14 @@ const Map<String, List<String>> offlineCategoryVocabulary = {
     "yến mạch",
   ],
   "eating": [
+    "heo quay",
+    "lợn quay",
+    "thịt heo quay",
+    "thịt lợn quay",
+    "gà quay",
+    "heo nướng",
+    "heo luộc",
+    "thịt heo kho",
     "americano",
     "ăn",
     "ăn khuya",
@@ -1363,7 +1371,7 @@ const Map<String, List<String>> offlineCategoryVocabulary = {
     "cá linh lăn bột chiên giòn",
     "cá linh kho lạt",
     "cá chạch lấu nướng sa tế"
-    "cacao",
+        "cacao",
     "cafe",
     "canteen",
     "cappuccino",
@@ -1420,7 +1428,7 @@ const Map<String, List<String>> offlineCategoryVocabulary = {
     "chả giò chiên xù",
     "chả giò tẩm bột chiên xù",
     "chả giò đông lạnh"
-    "chả",
+        "chả",
     "chả thủ",
     "giò thủ",
     "chả xào",

@@ -5,14 +5,32 @@ import 'package:personal_financial_management/features/analytic/widget/analytic_
 import 'package:personal_financial_management/features/main/home/view_list_spending_screen.dart';
 import 'package:personal_financial_management/setting/localization/app_localizations.dart';
 import 'package:personal_financial_management/models/spending.dart';
+const _groupTitles = <String>{
+  'expense', 'expense_living', 'expense_fixed', 'expense_unexpected',
+  'income', 'investment_saving', 'loan_borrow', 'current_money', 'new_group',
+};
+
+bool _isValidCategory(int index) {
+  if (index < 0 || index >= listType.length) return false;
+  final category = listType[index];
+  final isParent = category['isParent'].toString().toLowerCase() == 'true';
+  return !isParent && !_groupTitles.contains(category['title']);
+}
+
 Widget showListSpendingPie({required List<Spending> list}) {
-  final total = list.fold<int>(0, (s, e) => s + e.money.abs());
+  final grouped = <int, List<Spending>>{};
+  for (final item in list) {
+    if (!_isValidCategory(item.type) || item.money == 0) continue;
+    grouped.putIfAbsent(item.type, () => <Spending>[]).add(item);
+  }
+  final categoryIds = grouped.keys.toList()..sort();
+  final total = grouped.values.expand((items) => items)
+      .fold<int>(0, (s, e) => s + e.money.abs());
   return ListView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-    itemCount: listType.length,
-    itemBuilder: (context, index) {
-      if ([0, 10, 21, 27, 35, 38].contains(index)) return const SizedBox.shrink();
-      final items = list.where((e) => e.type == index).toList();
-      if (items.isEmpty) return const SizedBox.shrink();
+    itemCount: categoryIds.length,
+    itemBuilder: (context, position) {
+      final index = categoryIds[position];
+      final items = grouped[index]!;
       final sum = items.fold<int>(0, (s, e) => s + e.money);
       final share = total == 0 ? 0.0 : items.fold<int>(0, (s, e) => s + e.money.abs()) / total;
       return Container(margin: const EdgeInsets.symmetric(vertical: 5),

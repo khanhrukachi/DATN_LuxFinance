@@ -52,6 +52,8 @@ class ChatApi {
       }
     } on FormatException {
       throw const ChatApiException('financial_chat_invalid_response');
+    } on TimeoutException {
+      throw const ChatApiException('financial_chat_timeout');
     } on http.ClientException {
       throw const ChatApiException('financial_chat_connection_error');
     }
@@ -113,6 +115,8 @@ class ChatApi {
           body: body,
         )
             .timeout(const Duration(seconds: 120));
+      } on TimeoutException {
+        throw const ChatApiException('financial_chat_timeout');
       } on http.ClientException {
         throw const ChatApiException('financial_chat_connection_error');
       }
@@ -130,6 +134,7 @@ class ChatApi {
         403 => 'financial_chat_forbidden',
         404 => 'financial_chat_endpoint_missing',
         422 => 'financial_chat_request_invalid',
+        429 => 'financial_chat_service_unavailable',
         503 => 'financial_chat_service_unavailable',
         _ => 'financial_chat_server_error',
       };

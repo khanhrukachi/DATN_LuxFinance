@@ -23,60 +23,9 @@ class ChatCategoryPickerSheet extends StatelessWidget {
   );
 
 
-  // Hide these groups and their children only in the category picker.
-  static const _hiddenCategoryKeys = <String>{
-    'loan_borrow',
-    'income',
-    'loan',
-    'pay',
-    'pay_interest',
-    'borrow',
-    'debt_collection',
-    'earn_profit',
-    'salary',
-    'revenue',
-    'other_income',
-    'money_transferred_to',
-  };
-
-  String _categoryKey(Object? value) =>
-      value?.toString().trim().toLowerCase() ?? '';
-
-  Iterable<String> _itemKeys(Map<String, dynamic> item) => [
-    _categoryKey(item['id']),
-    _categoryKey(item['title']),
-  ].where((key) => key.isNotEmpty);
-
-  List<Map<String, dynamic>> _visibleCategories() {
-    final hidden = <String>{..._hiddenCategoryKeys};
-    // Parent references can use either a canonical title or a category ID.
-    // Resolve descendants without changing the original catalog or indexes.
-    bool changed;
-    do {
-      changed = false;
-      for (final item in categoryCatalog) {
-        final keys = _itemKeys(item);
-        final parents = [
-          _categoryKey(item['parent']),
-          _categoryKey(item['parentCategoryId']),
-          _categoryKey(item['parentId']),
-        ];
-        if (keys.any(hidden.contains) || parents.any(hidden.contains)) {
-          for (final key in keys) {
-            if (hidden.add(key)) changed = true;
-          }
-        }
-      }
-    } while (changed);
-
-    return categoryCatalog
-        .where((item) => !_itemKeys(item).any(hidden.contains))
-        .toList();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final visibleCategories = _visibleCategories();
+    final visibleCategories = categoryCatalog.where((item) => !const {'current_money', 'new_group'}.contains(item['title'])).toList();
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final parentBackground = dark

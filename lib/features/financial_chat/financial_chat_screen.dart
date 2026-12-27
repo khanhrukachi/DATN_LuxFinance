@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -41,7 +43,10 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
   final _scroll = ScrollController();
   final _source = ChatDataSource();
   final _messages = <ChatMessage>[];
-  late final ChatApi _api;
+  late ChatApi _api;
+  int _generation = 0;
+  bool _restoring = true;
+  bool _amountOpen = false;
   StreamSubscription<User?>? _authChanges;
   String? _uid;
   bool _busy = false;
@@ -59,12 +64,15 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
     super.initState();
     _uid = FirebaseAuth.instance.currentUser?.uid;
     _api = ChatApi(baseUrl: widget.baseUrl);
+    _restore();
     _authChanges = FirebaseAuth.instance.authStateChanges().listen((user) {
       if (!mounted || user?.uid == _uid) return;
+      _generation++;
       _api.close();
       _source.clearCache();
       setState(() {
         _sessionChanged = true;
+        _busy = false;
         _messages.clear();
         _input.clear();
         _retryQuestion = null;
@@ -73,6 +81,37 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
     });
   }
 
+  String get _storageKey => 'financial_chat_v2_${_uid ?? "anonymous"}';
+  Future<void> _restore() async {
+    try {
+      if (_uid == null) return;
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_storageKey);
+      if (!mounted || _sessionChanged || raw == null) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        setState(() => _messages.addAll(decoded.whereType<Map>().map((m) => ChatMessage.fromJson(Map<String,dynamic>.from(m)))));
+      }
+    } catch (_) { /* Invalid local history must not block chat. */ }
+    finally { if (mounted) setState(() => _restoring = false); }
+  }
+  Future<void> _save() async {
+    if (_uid == null || _sessionChanged) return;
+    final key = _storageKey;
+    // Store text only, not detailed transaction evidence or authentication tokens.
+    final data = jsonEncode(_messages.where((m) => m.errorKey == null).map((m) => {'text': m.text, 'user': m.user}).toList());
+    try { final prefs = await SharedPreferences.getInstance(); await prefs.setString(key, data); } catch (_) {}
+  }
+  void _stop() {
+    if (!_busy) return;
+    _generation++;
+    _api.close();
+    _api = ChatApi(baseUrl: widget.baseUrl);
+    setState(() {
+      _busy = false;
+      _retryQuestion = _messages.any((m) => m.user) ? _messages.lastWhere((m) => m.user).text : null;
+    });
+  }
   @override
   void dispose() {
     _authChanges?.cancel();
@@ -116,7 +155,7 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
 
   Future<void> _send([String? preset, bool retry = false]) async {
     final question = (preset ?? _input.text).trim();
-    if (_busy || _checking || _sessionChanged || question.isEmpty) return;
+    if (_busy || _checking || _restoring || _amountOpen || _sessionChanged || question.isEmpty) return;
     if (question.length > 2000) {
       _notice('financial_chat_question_length_limit');
       return;
@@ -126,12 +165,16 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
       _notice('financial_chat_login_required');
       return;
     }
+    final generation = ++_generation;
+    final requestContext = Map<String, dynamic>.from(_confirmedContext);
+    _confirmedContext.clear();
     final history = _messages
-        .where((m) => m.user)
-        .map((m) => <String, String>{'role': 'user', 'content': m.text})
+        .where((m) => m.errorKey == null && m.text.trim().isNotEmpty)
+        .map((m) => <String, String>{'role': m.user ? 'user' : 'assistant', 'content': m.text})
         .toList();
-    if (retry && history.isNotEmpty && history.last['content'] == question) {
-      history.removeLast();
+    if (retry) {
+      final index = history.lastIndexWhere((m) => m['role'] == 'user' && m['content'] == question);
+      if (index >= 0) history.removeRange(index, history.length);
     }
     setState(() {
       _busy = true;
@@ -142,14 +185,15 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
       }
     });
     _input.clear();
+    unawaited(_save());
     _scrollDown();
     var stage = 'firestore';
     try {
       debugPrint('CHAT: Reading user transactions and budgets');
       final snapshot = await _source
-          .load(uid, forceRefresh: retry)
+          .load(uid, forceRefresh: true)
           .timeout(const Duration(seconds: 120));
-      if (!mounted || _sessionChanged) return;
+      if (!mounted || _sessionChanged || generation != _generation) return;
       stage = 'api';
       debugPrint('CHAT: Calling backend at ${widget.baseUrl}');
       final reply = await _api.ask(
@@ -159,10 +203,10 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
         catalog: _localizedCatalog(context),
         languageCode: Localizations.localeOf(context).languageCode,
         history: history,
-        additionalContext: _confirmedContext,
+        additionalContext: requestContext,
       );
 
-      if (!mounted || _sessionChanged) return;
+      if (!mounted || _sessionChanged || generation != _generation) return;
 
       setState(() {
         _messages.add(
@@ -175,14 +219,14 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
         );
       });
       if (reply.needsInput.contains('available_balance') ||
-          reply.needsInput.contains('rent_amount')) {
+          reply.needsInput.contains('rent_amount') || reply.needsInput.contains('target_amount')) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_sessionChanged) {
+          if (mounted && !_sessionChanged && generation == _generation) {
             _provideAmount(
               question,
               reply.needsInput.contains('available_balance')
                   ? 'available_balance'
-                  : 'target_amount',
+                  : reply.needsInput.contains('rent_amount') ? 'rent_amount' : 'target_amount',
             );
           }
         });
@@ -190,21 +234,24 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
     } catch (error, stackTrace) {
       debugPrint('CHAT ERROR [$stage]: $error');
       debugPrintStack(stackTrace: stackTrace);
-      if (!mounted || _sessionChanged) return;
+      if (!mounted || _sessionChanged || generation != _generation) return;
       final key = _errorKey(error);
       setState(() {
         _messages.add(ChatMessage('', errorKey: key));
         _retryQuestion = question;
       });
     } finally {
-      if (mounted) {
+      if (mounted && generation == _generation) {
         setState(() => _busy = false);
+        unawaited(_save());
         _scrollDown();
       }
     }
   }
 
   Future<void> _provideAmount(String question, String field) async {
+    if (_amountOpen) return;
+    setState(() => _amountOpen = true);
     final controller = TextEditingController();
     final value = await showDialog<double>(
       context: context,
@@ -214,11 +261,12 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
       ),
     );
     controller.dispose();
-    if (!mounted || _sessionChanged || value == null) return;
+    if (!mounted) return;
+    setState(() => _amountOpen = false);
+    if (_sessionChanged || value == null) return;
     _confirmedContext[field] = value;
     await _send(question, true);
-    // Target prices apply only to this question, never the next purchase.
-    _confirmedContext.remove('target_amount');
+
   }
 
   List<Map<String, dynamic>> _localizedCatalog(BuildContext context) => [
@@ -261,13 +309,13 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
         backgroundColor: _background,
         onBack: () { Navigator.maybePop(context); },
         onChooseCategory: _chooseCategory,
-        canChooseCategory: !_busy && !_sessionChanged,
-        canClear: !_busy && !_sessionChanged && _messages.isNotEmpty,
-        onClear: () => setState(() {
+        canChooseCategory: !_busy && !_sessionChanged && !_restoring && !_amountOpen,
+        canClear: !_busy && !_sessionChanged && !_restoring && !_amountOpen && _messages.isNotEmpty,
+        onClear: () { setState(() {
           _messages.clear();
           _retryQuestion = null;
           _confirmedContext.clear();
-        }),
+        }); unawaited(_save()); },
       ),
       body: _sessionChanged
           ? Center(
@@ -280,7 +328,7 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
         child: Column(
           children: [
             Expanded(
-              child: _messages.isEmpty
+              child: _restoring ? const Center(child: CircularProgressIndicator()) : _messages.isEmpty
                   ? ChatWelcome(onSend: (text) => _send(text))
                   : ListView.builder(
                 controller: _scroll,
@@ -308,8 +356,10 @@ class _FinancialChatScreenState extends State<FinancialChatScreen> {
               ),
             ChatComposer(
               controller: _input,
-              enabled: !_busy,
-              canSubmit: !_busy && !_checking && !_sessionChanged,
+              enabled: !_busy && !_restoring && !_amountOpen,
+              busy: _busy,
+              onStop: _stop,
+              canSubmit: !_busy && !_checking && !_sessionChanged && !_restoring && !_amountOpen,
               onSend: () => _send(),
             ),
           ],

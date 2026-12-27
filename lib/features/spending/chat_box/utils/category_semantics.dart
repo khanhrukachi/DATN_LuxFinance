@@ -1,6 +1,9 @@
 /// Ambiguous words never select a category without qualifying context.
 class CategorySemantics {
   static const senses = <String, List<String>>{
+    'khoa': ['education', 'housewares', 'vehicle_maintenance'],
+    'mang': ['internet_money', 'housewares', 'personal_belongings'],
+    'loa': ['personal_belongings', 'housewares'],
     'tay': ['education', 'housewares', 'beautify'],
     'muc': ['market', 'eating', 'education', 'beautify'],
     'chuot': ['pet', 'personal_belongings'],
@@ -36,6 +39,9 @@ class CategorySemantics {
 
   // Explicit replies to a pending ambiguous word only. Never search globally.
   static const replies = <String, Map<String, String>>{
+    'khoa': {'hoc': 'education', 'cua nha': 'housewares', 'xe': 'vehicle_maintenance'},
+    'mang': {'internet': 'internet_money', 'boc thuc pham': 'housewares', 'bao ve man hinh': 'personal_belongings'},
+    'loa': {'may tinh': 'personal_belongings', 'bluetooth ca nhan': 'personal_belongings', 'dan am thanh gia dinh': 'housewares', 'phong khach': 'housewares'},
     'tay': {'but chi':'education', 'cuc tay':'education', 'gom':'education', 'tay chi':'education', 'quan ao':'housewares', 'bon cau':'housewares', 'lau nha':'housewares', 'tay rua':'housewares', 'toc':'beautify', 'tay toc':'beautify', 'trang':'beautify', 'tay trang':'beautify', 'long':'beautify'},
     'muc': {
       'de viet': 'education', 'viet': 'education', 'but bi': 'education',
@@ -100,6 +106,9 @@ class CategorySemantics {
   };
 
   static const spellings = <String, List<String>>{
+    'khoa': ['khóa', 'khoá'],
+    'mang': ['mạng', 'màng'],
+    'loa': ['loa'],
     'tay': ['tẩy'],
     'muc': ['mực'],
     'chuot': ['chuột'],

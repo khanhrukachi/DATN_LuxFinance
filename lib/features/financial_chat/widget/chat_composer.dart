@@ -8,12 +8,16 @@ class ChatComposer extends StatelessWidget {
     required this.enabled,
     required this.canSubmit,
     required this.onSend,
+    this.busy = false,
+    this.onStop,
   });
 
   final TextEditingController controller;
   final bool enabled;
   final bool canSubmit;
   final VoidCallback onSend;
+  final bool busy;
+  final VoidCallback? onStop;
 
   static const _teal = Color(0xFF2DD8C6);
 
@@ -64,8 +68,8 @@ class ChatComposer extends StatelessWidget {
               ValueListenableBuilder<TextEditingValue>(
                 valueListenable: controller,
                 builder: (context, value, _) {
-                  final isEnabled = canSubmit && value.text.trim().isNotEmpty;
-                  final label = AppLocalizations.of(context).translate('financial_chat_send_message');
+                  final isEnabled = busy || (enabled && canSubmit && value.text.trim().isNotEmpty);
+                  final label = busy ? (Localizations.localeOf(context).languageCode == 'en' ? 'Stop' : 'Dừng') : AppLocalizations.of(context).translate('financial_chat_send_message');
                   return Semantics(
                     label: label,
                     button: true,
@@ -78,12 +82,12 @@ class ChatComposer extends StatelessWidget {
                         borderRadius: BorderRadius.circular(16),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(16),
-                          onTap: isEnabled ? onSend : null,
+                          onTap: busy ? onStop : isEnabled ? onSend : null,
                           child: SizedBox(
                             width: 48,
                             height: 48,
                             child: Icon(
-                              Icons.arrow_upward_rounded,
+                              busy ? Icons.stop_rounded : Icons.arrow_upward_rounded,
                               color: isEnabled
                                   ? const Color(0xFF073D43)
                                   : colors.onSurface.withOpacity(.35),

@@ -220,6 +220,8 @@ def notifications(actor: Admin):
 
 @router.post('/notifications')
 def send_notification(body: Notification, actor: Admin):
+    if len(json.dumps({'title': body.title, 'body': body.body}, ensure_ascii=False).encode()) > 3500:
+        raise HTTPException(422, 'Nội dung quá dài cho FCM; hãy rút ngắn thông báo.')
     client = db()
     campaign_id = str(body.id)
     ref = client.collection('admin_notifications').document(campaign_id)
@@ -238,7 +240,7 @@ def send_notification(body: Notification, actor: Admin):
             saved = existing.to_dict()
             if saved.get('fingerprint') != fingerprint or saved.get('actorUid') != actor['uid']:
                 raise HTTPException(409, 'Mã yêu cầu đã dùng cho nội dung khác.')
-            return  # The same request can be retried without duplicate messages.
+            return False  # Never resend push on an identical request.
         for uid in body.recipients:
             inbox = client.collection('users').document(uid).collection('notifications').document('admin_' + campaign_id)
             transaction.create(inbox, {
@@ -251,11 +253,23 @@ def send_notification(body: Notification, actor: Admin):
             })
         transaction.create(ref, {**payload, 'fingerprint': fingerprint,
             'recipientCount': len(body.recipients), 'actorUid': actor['uid'],
-            'actorEmail': actor.get('email', ''), 'createdAt': firestore.SERVER_TIMESTAMP})
+            'actorEmail': actor.get('email', ''), 'createdAt': firestore.SERVER_TIMESTAMP,
+            'push': {'status': 'sending'}})
         transaction.create(log, audit_data(actor, 'notification_send', campaign_id,
             {'title': body.title, 'recipientCount': len(body.recipients)}))
-    deliver(client.transaction())
-    return {'ok': True, 'id': campaign_id, 'recipientCount': len(body.recipients)}
+        return True
+    created = deliver(client.transaction())
+    if created:
+        from admin_push import send_push
+        try:
+            push = send_push(client, firebase_app(), body.recipients, body.title, body.body, campaign_id)
+        except Exception as exc:
+            logger.warning('Push outcome unavailable: %s', type(exc).__name__)
+            push = {'status': 'unknown', 'errors': {type(exc).__name__: 1}}
+        ref.update({'push': push})
+    else:
+        push = (ref.get().to_dict() or {}).get('push', {'status': 'legacy'})
+    return {'ok': True, 'id': campaign_id, 'recipientCount': len(body.recipients), 'push': push}
 
 
 class AnalysisJobRequest(BaseModel):
@@ -294,6 +308,8 @@ def ai_request(path, method, bearer_token, payload=None):
         try:detail=json.loads(exc.read(16384))
         except (ValueError,UnicodeDecodeError):pass
         message=detail.get('detail') if isinstance(detail,dict) else None
+        if exc.code == 404 and (not isinstance(message,str) or message == 'Not Found'):
+            message='Server AI không tìm thấy endpoint '+method+' /api/v1/admin/evaluations'+path+'. Kiểm tra router admin_analysis trên Render và đúng phiên bản triển khai.'
         if not isinstance(message,str):
             message='Server AI trả lỗi '+str(exc.code)+'. Kiểm tra đã ghép admin_analysis.py trên server AI chưa.'
         raise HTTPException(exc.code if 400<=exc.code<500 else 502,message)
@@ -370,3 +386,79 @@ def review_reports(actor: Admin):
 def review_metadata(run_id: UUID,actor: Admin):
     _,run=review_action(anomaly_review.ready_run,db(),str(run_id))
     return run
+
+# Extended administration. Monetary ledger mutations are deliberately excluded:
+# the mobile application's wallet/index invariants are not defined in this source.
+@router.get('/accounts')
+def accounts(actor: Admin, pageToken: str | None = None):
+    page = auth.list_users(page_token=pageToken, max_results=100, app=firebase_app())
+    users = page.users
+    client = db()
+    refs = [client.collection('users').document(u.uid) for u in users]
+    roles = {s.id:s.to_dict() or {} for s in client.get_all(refs)} if refs else {}
+    return {'items':[{'uid':u.uid,'email':u.email,'displayName':u.display_name,
+                      'disabled':u.disabled,'emailVerified':u.email_verified,
+                      'isAdmin':(u.custom_claims or {}).get('admin') is True or roles.get(u.uid,{}).get('role')=='admin',
+                      'createdAt':u.user_metadata.creation_timestamp,
+                      'lastSignIn':u.user_metadata.last_sign_in_timestamp} for u in users],
+            'nextPageToken':page.next_page_token}
+
+@router.post('/users/{uid}/revoke-sessions')
+def revoke_sessions(uid: str, actor: Admin):
+    valid_id(uid)
+    if uid==actor['uid']:
+        raise HTTPException(409,'Không thu hồi phiên của chính mình tại đây.')
+    try:
+        user=auth.get_user(uid,app=firebase_app())
+    except auth.UserNotFoundError:
+        raise HTTPException(404,'Không tìm thấy tài khoản.')
+    role=db().collection('users').document(uid).get().to_dict() or {}
+    if (user.custom_claims or {}).get('admin') is True or role.get('role')=='admin':
+        raise HTTPException(409,'Tài khoản quản trị được bảo vệ.')
+    log=db().collection('admin_audit_logs').document()
+    log.set(audit_data(actor,'session_revoke',uid,{'status':'requested'}))
+    try:
+        auth.revoke_refresh_tokens(uid,app=firebase_app())
+        log.update({'details.status':'completed'})
+    except Exception:
+        log.update({'details.status':'unknown'})
+        raise HTTPException(503,'Chưa xác nhận thu hồi phiên.')
+    return {'ok':True}
+
+@router.get('/users/{uid}/budgets')
+def user_budgets(uid: str, actor: Admin):
+    valid_id(uid)
+    docs=list(db().collection('budget').document(uid).collection('items').limit(501).stream())
+    return {'items':[{**s.to_dict(),'id':s.id} for s in docs[:500]],'truncated':len(docs)>500}
+
+class BudgetPatch(BaseModel):
+    limitMoney: int = Field(gt=0,le=10**12,strict=True)
+    isActive: StrictBool
+
+@router.patch('/users/{uid}/budgets/{identity}')
+def update_budget(uid: str, identity: str, body: BudgetPatch, actor: Admin):
+    client=db()
+    ref=client.collection('budget').document(valid_id(uid)).collection('items').document(valid_id(identity))
+    log=client.collection('admin_audit_logs').document()
+    @transactional
+    def apply(tx):
+        old=ref.get(transaction=tx).to_dict()
+        if old is None:
+            raise HTTPException(404,'Không tìm thấy ngân sách.')
+        field='limitMoney' if 'limitMoney' in old else 'limit' if 'limit' in old else None
+        if field is None:
+            raise HTTPException(409,'Chưa xác định trường hạn mức của ngân sách.')
+        changes={field:body.limitMoney,'isActive':body.isActive}
+        if 'limitMoney' in old and 'limit' in old:
+            changes['limit']=body.limitMoney
+        tx.update(ref,{**changes,'updatedAt':firestore.SERVER_TIMESTAMP})
+        tx.create(log,audit_data(actor,'budget_update',uid,{'budgetId':identity,'before':{k:old.get(k) for k in changes},'after':changes}))
+    apply(client.transaction())
+    return {'ok':True}
+
+@router.get('/system')
+def system_info(actor: Admin):
+    import os
+    return {'projectId':firebase_app().project_id,'aiConfigured':bool(os.getenv('AI_ANALYSIS_API_BASE_URL')),
+            'adminUid':actor['uid'],
+            'checkedAt':datetime.now(timezone.utc).isoformat(), 'version':'2.0'}

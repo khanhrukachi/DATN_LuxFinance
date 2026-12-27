@@ -119,9 +119,11 @@ class ChatDataSource {
       if (profile['averageMonthlyIncome'] is num)
         'average_monthly_income': profile['averageMonthlyIncome'],
     });
-    _cachedUid = uid;
-    _cachedAt = DateTime.now();
-    _cached = result;
+    if (!forceRefresh) {
+      _cachedUid = uid;
+      _cachedAt = DateTime.now();
+      _cached = result;
+    }
     return result;
   }
 }

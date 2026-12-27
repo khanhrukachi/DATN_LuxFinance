@@ -1,0 +1,8 @@
+/* Local theme overrides can be added here. */
+.sidebar nav {overflow-y:auto;min-height:0; scrollbar-width:thin;}
+.sidebar-bottom {flex-shrink:0;}
+.sidebar {overflow:hidden;}
+button {transition:background .15s ease;}
+.table-wrap {margin-top:10px;}
+.toolbar {margin-bottom:10px;}
+@media(max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr));}.stats strong{overflow-wrap:anywhere;}}

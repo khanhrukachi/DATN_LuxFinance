@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:personal_financial_management/features/financial_chat/models/chat_message.dart';
 import 'package:personal_financial_management/setting/localization/app_localizations.dart';
 
@@ -78,7 +79,9 @@ class ChatMessageBubble extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SelectableText(
+                    if (!message.user && !error && message.text.isNotEmpty)
+                      MarkdownBody(data: message.text, selectable: false, styleSheet: MarkdownStyleSheet(p: TextStyle(color: foreground, height: 1.55)), onTapLink: (_, __, ___) {})
+                    else Text(
                       error
                           ? AppLocalizations.of(context).translate(message.errorKey!)
                           : message.text.isEmpty

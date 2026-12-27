@@ -3,6 +3,7 @@ import 'offline_category_vocabulary.dart';
 import 'category_keyword_rules.dart';
 import 'category_keyword_suffixes.dart';
 import 'category_semantics.dart';
+import 'transaction_relative_date.dart';
 import 'transaction_action_keywords.dart';
 
 class CategoryMatch {
@@ -51,7 +52,7 @@ class CategoryMatcher {
     final root = _CategoryTrieNode();
     for (final key in {..._aliases.keys, ..._expanded.keys, ...offlineCategoryVocabulary.keys, ...categoryKeywordRules.keys}) {
       for (final alias in {...?_aliases[key], ...?_expanded[key],
-          ...?offlineCategoryVocabulary[key], ...?categoryKeywordRules[key], key}) {
+        ...?offlineCategoryVocabulary[key], ...?categoryKeywordRules[key], key}) {
         final phrase = _normalize(alias);
         if (phrase.isEmpty) continue;
         if (key != 'personal_belongings' &&
@@ -80,6 +81,7 @@ class CategoryMatcher {
   }
 
   static CategoryAnalysis analyze(String input) {
+    input = TransactionRelativeDate.strip(input).trim();
     final normalized = _normalize(input);
     final hits = <String, double>{};
     final evidence = <_CategoryEvidence>[];
@@ -140,6 +142,18 @@ class CategoryMatcher {
     evidence.removeWhere((e) => actionSpans.any((a) => e.start >= a.start && e.end <= a.end));
     // Specific ownership/purpose phrases override generic food/health tokens.
     final policies = <String, String>{
+      r'\b(?:thit\s+)?(?:heo|lon|ga|vit|bo|ca|muc|tom|chim cut|bo cau)\s+(?:quay|nuong|ran|chien|hap|luoc|kho|xao|rim|rang|chien gion|nuong sa te)\b': 'eating',
+      r'\b(?:di cho|di sieu thi|o cho|tai cho|sieu thi|hang hai san)\s+(?:mua\s+)?(?:ca|ga|muc|tom|thit|rau|trung|sua|bot|hat)(?:\s+(?:tuoi|song|de nau))?\b': 'market',
+      r'\b(?:mua|buy)\s+(?:ca|ga|muc|tom|thit)\s+(?:tuoi|song|de nau|ve nau|chua nau)\b': 'market',
+      r'\b(?:an|uong|ate|drank|eat|drink)\s+(?:pho|bun|com|mi|banh mi|ca|ga|muc|tom|kem|sua|nuoc|ca phe)\b': 'eating',
+      r'\b(?:do|bom|mua)\s+xang\b': 'move',
+      r'\b(?:dong|tra|thanh toan)\s+(?:tien|hoa don)\s+dien\b': 'electricity_bill',
+      r'\b(?:dong|tra|thanh toan)\s+(?:tien|hoa don)\s+nuoc\b': 'water_money',
+      r'\b(?:mua|thay)\s+pin\s+(?:dien thoai|laptop|chuot)\b': 'personal_belongings',
+      r'\b(?:mua|thay)\s+pin\s+(?:dieu khien|dong ho treo tuong)\b': 'housewares',
+      r'\b(?:sua|thay)\s+(?:kinh|den|banh)\s+(?:xe|o to|xe may)\b': 'vehicle_maintenance',
+      r'\b(?:mua|dat)\s+hoa\s+(?:tang|sinh nhat|mung cuoi)\b': 'gifts_donations',
+      r'\b(?:nhan|received)\s+(?:tien\s+)?luong\b': 'salary',
       r'\b(?:thuoc|kham|xet nghiem) (?:(?!(?:va|kem|voi)\b)[a-z0-9]+ ){0,5}cho (?:cho|meo|chim|tho|hamster)\b': 'pet',
       r'\bson (?:duong(?: moi)?|chong nang(?: moi)?|kem|li|bong|tint|thoi|nuoc|moi)\b': 'beautify',
       r'\bthe (?:dien thoai|cao dien thoai)\b': 'telephone_fee',
@@ -189,6 +203,18 @@ class CategoryMatcher {
           evidence.removeWhere((e) => e.start == occurrence.start && e.end == occurrence.end);
           if (available.containsKey('market')) evidence.add(
               _CategoryEvidence(occurrence.start, occurrence.end, 'market', 0.95));
+          continue;
+        }
+
+        // Default only for a bare food noun after a purchase action.
+        // Qualified dishes, pet purposes and other independent items stay intact.
+        final after = normalized.substring(occurrence.end).trim();
+        if ({'ga', 'ca', 'muc'}.contains(entry.key) &&
+            RegExp(r'\b(?:mua|dat mua|buy|bought)(?:\s+\d+\s*(?:con|kg|ky|gam|lang)?)?$').hasMatch(before) &&
+            (after.isEmpty || RegExp(r'^(?:(?:het|ton|mat|sai|xai|tieu|gia)\s+)?\d[\d.,]*\s*(?:k|tr|trieu|nghin|ngan|dong|vnd|d)?$').hasMatch(after)) &&
+            available.containsKey('market')) {
+          evidence.removeWhere((e) => e.start == occurrence.start && e.end == occurrence.end);
+          evidence.add(_CategoryEvidence(occurrence.start, occurrence.end, 'market', 0.78));
           continue;
         }
 

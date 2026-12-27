@@ -39,6 +39,8 @@ class ChatAmountInputDialog extends StatelessWidget {
             );
             if (amount != null && amount.isFinite && amount >= 0) {
               Navigator.pop(context, amount);
+            } else {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Localizations.localeOf(context).languageCode == 'en' ? 'Enter a valid amount' : 'Nhập số tiền hợp lệ')));
             }
           },
           child: Text(AppLocalizations.of(context).translate('financial_chat_confirm')),
