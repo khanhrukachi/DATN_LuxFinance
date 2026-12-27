@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>LuxFinance · Quản trị</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="theme.css" />
+  </head>
+  <body>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <section id="loginPage" class="login-page">
+      <div class="login-card">
+        <div class="brand">
+          <span class="brand-mark">L</span>
+          <div><b>LuxFinance</b><small>QUẢN TRỊ HỆ THỐNG</small></div>
+        </div>
+        <h1>Một góc nhìn.<br />Toàn bộ hệ thống.</h1>
+        <p class="muted">Đăng nhập bằng tài khoản được cấp quyền quản trị.</p>
+        <form id="loginForm">
+          <label
+            >Email<input
+              id="loginEmail"
+              type="email"
+              autocomplete="username"
+              required /></label
+          ><label
+            >Mật khẩu<input
+              id="loginPassword"
+              type="password"
+              autocomplete="current-password"
+              required /></label
+          ><button class="primary full">Đăng nhập</button>
+        </form>
+        <p id="loginError" class="error" role="alert"></p>
+        <small id="projectHint" class="muted"></small>
+      </div>
+    </section>
+    <section id="app" class="hidden app">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">L</span>
+          <div><b>LuxFinance</b><small>MANAGEMENT CONSOLE</small></div>
+        </div>
+        <nav>
+          <span class="nav-caption">QUẢN LÝ</span
+          ><button class="nav active" data-page="dashboard">Tổng quan</button
+          ><button class="nav" data-page="users">Người dùng</button
+          ><button class="nav" data-page="transactions">Giao dịch</button
+          ><span class="nav-caption">VẬN HÀNH</span
+          ><button class="nav" data-page="monitor">AI & API</button
+          ><button class="nav" data-page="notifications">Thông báo</button
+          ><button class="nav" data-page="review">Đánh giá bất thường</button>
+          <button class="nav" data-page="audit">Nhật ký quản trị</button
+          ><button class="nav" data-page="quality">Kiểm tra dữ liệu</button>
+        </nav>
+        <div class="sidebar-bottom">
+          <small id="adminEmail"></small
+          ><button id="logoutBtn" class="nav">Đăng xuất</button>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <button id="menuBtn" class="icon-btn" aria-label="Mở menu">☰</button>
+          <div>
+            <small class="eyebrow">LUXFINANCE / QUẢN TRỊ</small>
+            <h2 id="pageTitle">Tổng quan</h2>
+          </div>
+          <div class="header-right">
+            <span id="connectionStatus" class="badge">Chưa tải</span
+            ><button id="refreshBtn" class="secondary">Làm mới</button>
+          </div>
+        </header>
+        <div id="notice" role="status"></div>
+        <div id="content"></div>
+        <footer>
+          LuxFinance Admin <span>Không gian quản trị hệ thống</span>
+        </footer>
+      </main>
+    </section>
+    <dialog id="modal">
+      <div class="modal-head">
+        <h3 id="modalTitle"></h3>
+        <button id="closeModal" class="icon-btn" aria-label="Đóng">×</button>
+      </div>
+      <div id="modalBody"></div>
+    </dialog>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

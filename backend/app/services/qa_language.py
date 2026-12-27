@@ -219,6 +219,10 @@ def english_debt_answer(result: Mapping[str, Any]) -> str:
     if intent == "debt_definition":
         return "Borrowing is money you owe; lending is money someone owes you. Remaining debt equals the principal minus recorded payments. A debt is settled when its remaining balance is zero. Overdue status is based on the due date recorded in your ledger."
     if intent == "debt_summary":
+        if evidence.get('direction') == 'lend':
+            return f"You are owed {money(stats.get('lendRemaining'))} across {stats.get('recordCount',0)} matching debt record(s)."
+        if evidence.get('direction') == 'borrow':
+            return f"You owe {money(stats.get('borrowRemaining'))} across {stats.get('recordCount',0)} matching debt record(s)."
         return (f"You owe {money(stats.get('borrowRemaining'))}; you are owed {money(stats.get('lendRemaining'))}. "
                 f"There are {stats.get('recordCount', 0)} matching debt record(s). Principal: {money(stats.get('principal'))}; "
                 f"paid: {money(stats.get('paid'))}; remaining: {money(stats.get('remaining'))}.")
@@ -226,6 +230,10 @@ def english_debt_answer(result: Mapping[str, Any]) -> str:
         rows = evidence.get("contacts") or []
         if not rows:
             return "No matching contacts have an outstanding balance."
+        if evidence.get('direction') == 'lend':
+            return f"You are owed {money(stats.get('lendRemaining'))} by {len(rows)} contact(s).\n" + "\n".join(f"• {r.get('name')}: {money(r.get('lendRemaining'))}." for r in rows)
+        if evidence.get('direction') == 'borrow':
+            return f"You owe {money(stats.get('borrowRemaining'))} to {len(rows)} contact(s).\n" + "\n".join(f"• {r.get('name')}: {money(r.get('borrowRemaining'))}." for r in rows)
         return "Outstanding balances by contact:\n" + "\n".join(f"• {r.get('name')}: payable {money(r.get('borrowRemaining'))}; receivable {money(r.get('lendRemaining'))}." for r in rows)
     if intent == "debt_count":
         return f"There are {evidence.get('recordCount', 0)} matching debt record(s) across {evidence.get('contactCount', 0)} contact(s)."

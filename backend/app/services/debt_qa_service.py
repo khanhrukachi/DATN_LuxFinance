@@ -95,6 +95,8 @@ class DebtQAService:
         q=intent_fold(question)
         # "dự báo chi tiêu" must continue to its existing model route.
         if cls.SIGNAL.search(q):return True
+        # Do not inherit debt context for a new explicit finance topic.
+        if re.search(r'\b(chi phi|chi tieu|an uong|di chuyen|vui choi|thu nhap|ngan sach|du bao|phan tich|tai chinh|spending|expense|income|budget|forecast)\b',q):return False
         prev=cls.previous(history)
         return bool(prev and cls.SIGNAL.search(intent_fold(prev)) and cls.FOLLOWUP.search(q))
     @staticmethod
@@ -102,7 +104,12 @@ class DebtQAService:
         return next((h.get('content','') for h in reversed(history or []) if h.get('role')=='user'),'')
     @staticmethod
     def direction(q):
-        lend=bool(re.search(r'\b(cho vay|cho muon|cho .{1,60} vay|cho .{1,60} muon|no toi|no minh|no cua toi cho|ai no toi|tra toi|tra minh|thu no|thu hoi|da thu|thu duoc|nhan lai|vay toi|muon toi|can thu|receivable|lend|lent|owe me)\b',q))
+        # Explicit third-party subject: "ai nợ tiền tôi" / "ai mượn tiền tôi".
+        receivable = re.search(r'\b(?:ai|nguoi nao|nguoi do|ho|anh ay|chi ay|ban ay)\s+(?:(?:dang|con|da)\s+)*(?:no|vay|muon)\s+(?:tien\s+(?:cua\s+)?)?(?:toi|minh)\b', q)
+        payable = re.search(r'\b(?:toi|minh)\s+(?:(?:dang|con|da)\s+)*(?:no|vay|muon)\s+(?:tien\s+)?(?:ai|nguoi nao)\b', q)
+        if receivable and not payable: return 'lend'
+        if payable and not receivable: return 'borrow'
+        lend=bool(re.search(r'\b(cho vay|cho muon|cho .{1,60} vay|cho .{1,60} muon|no (?:tien )?toi|no (?:tien )?minh|no cua toi cho|ai no toi|tra toi|tra minh|thu no|thu hoi|da thu|thu duoc|nhan lai|vay (?:tien )?toi|muon (?:tien )?toi|can thu|receivable|lend|lent|owe me)\b',q))
         borrow=bool(re.search(r'\b(toi (?:dang |con |het )?no|minh (?:dang |con |het )?no|toi (?:da )?vay|toi (?:da )?muon|vay cua|vay tu|muon cua|toi (?:da )?tra|toi (?:da )?thanh toan|thanh toan cho|vay ai|muon ai|dang no ai|no ai|di vay|di muon|tra no|tra cho|can tra|payable|borrow|i owe)\b',q))
         if lend and borrow:return 'both'
         if lend:return 'lend'
@@ -177,7 +184,7 @@ class DebtQAService:
         result = self._answer(question=question, snapshot=snapshot, reference_date=reference_date,
                               history=history, contact_id=contact_id, debt_id=debt_id)
         result['language'] = language
-        result['serviceRevision'] = 'debt_qa_v2_bilingual'
+        result['serviceRevision'] = 'debt_qa_v3_bilingual'
         if language == 'en':
             result['answer'] = english_debt_answer(result)
             if re.search(r'\b(liet ke|chi tiet|tong quan|phan tich|bao cao)\b', question):
@@ -209,6 +216,8 @@ class DebtQAService:
         if re.search(r'^(them|xoa|sua|ghi nhan|cap nhat|danh dau|tao)\b',q) or re.search(r'\b(?:hay|vui long|giup toi) (?:them|xoa|sua|ghi nhan|cap nhat)\b',q):
             return self.response('debt_read_only','Hỏi đáp chỉ tra cứu sổ nợ. Hãy thêm, sửa, xóa hoặc ghi nhận thanh toán tại màn hình Sổ nợ.',needs=['use_debt_screen'])
         matches=self.match_contacts(current_q,contacts,question)
+        if re.search(r'\b(?:ai|nguoi nao)\s+(?:(?:dang|con|da)\s+)*(?:no|vay|muon)\s+(?:tien\s+(?:cua\s+)?)?(?:toi|minh)\b',current_q):
+            matches=[]  # 'mình' is the speaker here, not a contact named Minh.
         if contact_id:
             if contact_id not in contacts:return self.response('debt_contact_not_found','Không tìm thấy đối tượng có mã này trong sổ nợ của bạn.',needs=['contact_id'])
             matches=[contact_id]
@@ -222,7 +231,7 @@ class DebtQAService:
             candidates=[{'contactId':cid,'name':contacts[cid].get('name',cid)} for cid in matches]
             return self.response('debt_contact_clarification','Có nhiều đối tượng phù hợp:\n'+'\n'.join(f"- {c['name']} (mã {c['contactId']})" for c in candidates)+'\nHãy nhập tên đầy đủ hoặc hỏi kèm mã đối tượng.',{'contacts':candidates},['contact_id'])
         # Do not replace an unknown explicit name with a total across all people.
-        if not matches:
+        if not matches and not re.search(r'\b(?:ai|nguoi nao)\s+(?:(?:dang|con|da)\s+)*(?:no|vay|muon)\s+(?:tien\s+(?:cua\s+)?)?(?:toi|minh)\b', q):
             person=re.search(r'\b(?:tra cho|(?:toi|minh) (?:dang |con )?no)\s+(?:anh |chi |ban )?([a-z]+(?:\s+[a-z]+){0,3})',q)
             if person:
                 candidate=re.split(r'\b(bao|con|da|tong|khi|ngay|thang|nam|hien|hom|gan|trong|voi|hay|can|nao|la|het)\b',person[1])[0].strip()
@@ -354,8 +363,15 @@ class DebtQAService:
             g['paidBorrow' if d['direction']=='borrow' else 'collectedLend']+=d['paid']
         people=[{'contactId':cid,**g} for cid,g in groups.items()]
         evidence['contacts']=people;evidence['contactCount']=len(people)
-        if re.search(r'\b(no ai|vay ai|muon ai|ai (?:dang |con )?(?:no|vay)|nhung ai|nguoi nao|cho ai vay|cho ai muon|danh sach nguoi|theo nguoi|tung nguoi)\b',q):
-            lines=[f"{p['name']}: cần trả {money(p['borrowRemaining'])}; cần thu {money(p['lendRemaining'])}." for p in people[:50]]
+        if re.search(r'\b(no ai|vay ai|muon ai|ai (?:dang |con )?(?:no|vay|muon)|nhung ai|nguoi nao|cho ai vay|cho ai muon|danh sach nguoi|theo nguoi|tung nguoi)\b',q):
+            if direction == 'lend':
+                lines = [f"{p['name']}: cần thu {money(p['lendRemaining'])}." for p in people[:50]]
+                if lines: lines.insert(0, f"Có {len(people)} người đang nợ bạn, tổng cần thu {money(stats['lendRemaining'])}.")
+            elif direction == 'borrow':
+                lines = [f"{p['name']}: cần trả {money(p['borrowRemaining'])}." for p in people[:50]]
+                if lines: lines.insert(0, f"Bạn đang nợ {len(people)} người, tổng cần trả {money(stats['borrowRemaining'])}.")
+            else:
+                lines=[f"{p['name']}: cần trả {money(p['borrowRemaining'])}; cần thu {money(p['lendRemaining'])}." for p in people[:50]]
             return result('debt_people','\n'.join(lines) if lines else 'Không có đối tượng còn dư nợ phù hợp.')
         if re.search(r'\b(bao nhieu khoan|may khoan|so khoan|bao nhieu nguoi|may nguoi|so nguoi)\b',q):return result('debt_count',f'Có {len(selected)} khoản thuộc {len(people)} đối tượng trong phạm vi đang hỏi.')
         if re.search(r'\b(het no|tat toan chua|tra het chua)\b',q):
@@ -363,7 +379,12 @@ class DebtQAService:
             if not exists:return result('debt_settlement_status','Không có khoản nợ phù hợp trong sổ để xác nhận tình trạng tất toán.')
             return result('debt_settlement_status',f'Chưa tất toán hết: còn {money(stats["remaining"])} trong phạm vi đang hỏi.' if stats['remaining'] else 'Các khoản nợ trong phạm vi đang hỏi đã thanh toán hết.')
         label=f"Đối tượng {contacts[matches[0]].get('name')}" if matches else 'Sổ nợ'
-        text=f"{label}: cần trả {money(stats['borrowRemaining'])}; cần thu {money(stats['lendRemaining'])}. Có {len(selected)} khoản phù hợp."
+        if direction == 'lend':
+            text=f"{label}: cần thu {money(stats['lendRemaining'])}. Có {len(selected)} khoản phù hợp."
+        elif direction == 'borrow':
+            text=f"{label}: cần trả {money(stats['borrowRemaining'])}. Có {len(selected)} khoản phù hợp."
+        else:
+            text=f"{label}: cần trả {money(stats['borrowRemaining'])}; cần thu {money(stats['lendRemaining'])}. Có {len(selected)} khoản phù hợp."
         if re.search(r'\b(ban dau|tien goc|tong vay|da vay)\b',q):text+=f" Tổng tiền gốc: {money(stats['principal'])}."
         if re.search(r'\b(chi tiet|liet ke|tong quan|phan tich|bao cao)\b',q):
             text+='\n'+'\n'.join(f"{d['contactName']}: {'đi vay' if d['direction']=='borrow' else 'cho vay'}, gốc {money(d['amount'])}, đã thanh toán {money(d['paid'])}, còn {money(d['remaining'])}." for d in selected[:20])

@@ -312,6 +312,8 @@ class FinancialInsightsService:
 
     def _select_period_from_question(self, question: str, today: date) -> Tuple[date, date, str]:
         text = _norm_text(question)
+        from .chat_query_engine import normalize_period_words
+        text = normalize_period_words(text)
         date_text = str(question).lower().replace("đ", "d")
         date_text = "".join(c for c in unicodedata.normalize("NFD", date_text)
                             if unicodedata.category(c) != "Mn")
@@ -420,6 +422,14 @@ class FinancialInsightsService:
             accepted_spans.append((start, end))
             if target not in targets:
                 targets.append(target)
+        # Generic expense/income roots are scope words when a specific category
+        # of the same direction is also named (e.g. "chi phí, ăn uống").
+        # Keep explicit root comparisons and taxonomy requests intact.
+        if not re.search(r'\b(la gi|gom|bao gom|thuoc nhom)\b', text) and (not re.search(r'\b(so sanh|so voi|compare|versus)\b', text) or len(re.findall(r'\bthang\s+(?:nay|truoc|hien tai|\d{1,2})\b', text)) >= 2):
+            if 'expense' in targets and any(t not in {'expense','income'} and CHILD_PARENT.get(t) != 'income' for t in targets):
+                targets.remove('expense')
+            if 'income' in targets and any(CHILD_PARENT.get(t) == 'income' for t in targets):
+                targets.remove('income')
         return targets
 
     def _category_query_match(
@@ -439,6 +449,10 @@ class FinancialInsightsService:
         if not targets:
             return False
         for target in targets:
+            if target == "expense" and getattr(tx, "money", 0) < 0:
+                return True
+            if target == "income" and getattr(tx, "money", 0) > 0:
+                return True
             if target in PARENT_CATEGORIES:
                 if target == category_group_id or target in path:
                     return True

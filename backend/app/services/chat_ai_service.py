@@ -91,7 +91,11 @@ class ChatAIService:
             cid = normalize_key(word)
             if cid in ids and cid != word:
                 phrases.setdefault(word, set()).add(cid)
-        text = folded(question)
+        from .chat_query_engine import normalize_period_words
+        text = normalize_period_words(folded(question))
+        # Common financial headings are not categories when a more specific
+        # category is supplied; keep headings as intent words.
+        phrases.pop('chi phi', None)
         candidates = []
         for phrase, targets in phrases.items():
             if not phrase or len(targets) != 1:
@@ -121,24 +125,29 @@ class ChatAIService:
         result.setdefault('needsInput', [])
         result.setdefault('evidence', {})
         result['warnings'] = list(dict.fromkeys(str(w) for w in result['warnings'] if w))
-        result['serviceRevision'] = 'finance_category_chat_v5_bilingual'
+        result['serviceRevision'] = 'finance_category_chat_v6_bilingual'
         return localize_result(result, response_language)
 
     def _answer(self, *, user_id: str, question: str, transactions: list,
                category_catalog: list, advisor_context: dict | None = None,
                reference_date: date | None = None) -> dict:
         from .qa_language import canonicalize_english_categories, normalize_english_question
-        scope = folded(question)
+        from .chat_query_engine import normalize_period_words
+        scope = normalize_period_words(folded(question))
         if self._is_english_question(question):
             canonical_scope = self.canonical_question(question, category_catalog)
             canonical_scope = canonicalize_english_categories(canonical_scope)
             scope = folded(normalize_english_question(canonical_scope))
-        scope = re.sub(r'\s+', ' ', scope).strip()
+        scope = re.sub(r'\s+', ' ', scope).strip().strip('?.!, ')
+        scope = re.sub(r'^(?:hay |giup toi |cho toi )', '', scope)
+        scope = re.sub(r'\s+(?:giup toi|di|nhe)$', '', scope)
         if scope in {'xin chao', 'chao', 'hello', 'hi'}:
             return {'success': True, 'intent': 'greeting', 'answer': 'Chào bạn! Bạn có thể hỏi tổng thu chi, danh mục, ngân sách, dự báo hoặc giao dịch bất thường.', 'warnings': [], 'evidence': {}}
+        if re.fullmatch(r'thang (?:nay|truoc|\d{1,2}(?:[/\-]\d{4})?)', scope):
+            scope = 'phan tich ' + scope
         if re.fullmatch(
-            r"(?:phan tich|danh gia|tong quan)"
-            r"(?:\s+(?:giao dich|chi tieu|thu chi|tai chinh))?"
+            r"(?:phan tich|danh gia|tong quan|bao cao)"
+            r"(?:\s+(?:giao dich|chi tieu|thu chi|tai chinh|chi phi))?"
             r"(?:\s+(?:"
             r"thang\s+(?:nay|truoc)"
             r"|thang\s+\d{1,2}"
@@ -171,6 +180,8 @@ class ChatAIService:
         if self._is_english_question(question):
             canonical = normalize_english_question(canonicalize_english_categories(canonical))
         targets = self.finance._query_category_targets(canonical, category_catalog)
+        if targets and re.search(r'\b(chi phi|chi tieu|tong chi)\b', scope) and 'expense' not in targets:
+            canonical = re.sub(r'(?<![a-z0-9_])expense(?![a-z0-9_])', 'chi phi', canonical)
         generic = re.search(r'\b(danh muc|thong ke|so sanh|trung binh|binh quan|ty trong|ti le|liet ke|thu chi|giao dich)\b', scope)
         if re.search(forbidden, scope) or not (re.search(finance_terms, scope) or targets or generic):
             return {'success': True, 'intent': 'out_of_scope', 'answer': 'Chat hỗ trợ hỏi đáp về thu chi cá nhân. Hãy nêu nội dung và khoảng thời gian, ví dụ: Tháng này tôi đã chi bao nhiêu?', 'warnings': [], 'evidence': {}, 'needsInput': ['finance_question']}
@@ -307,6 +318,12 @@ class ChatAIService:
             if row['overBudget'] or (used is not None and used >= 80):
                 lines.append(f"• Ngân sách {row['budgetName']}: đã chi {row['spent']:,.0f}đ / {limit:,.0f}đ; " +
                              (f"vượt {abs(row['remaining']):,.0f}đ." if row['overBudget'] else f"còn {row['remaining']:,.0f}đ, cần theo dõi."))
+        if current and now['expense'] > 0:
+            daily = now['expense']/((today-start).days+1)
+            lines.append(f"• Chi bình quân {daily:,.0f}đ/ngày; nên theo dõi mức này khi lập ngân sách.")
+            if categories:
+                top = categories[0]
+                lines.append(f"• Ưu tiên rà soát {top['categoryName']} ({top['sharePercent']}% tổng chi); phân biệt khoản thiết yếu và khoản có thể điều chỉnh.")
         if not current:
             lines.append('• Chưa có giao dịch trong tháng được hỏi; chưa đủ căn cứ đánh giá.')
         return dict(success=True, intent='financial_overview', answer='\n'.join(lines),
@@ -314,7 +331,7 @@ class ChatAIService:
                                   previous=dict(before, startDate=previous_start.isoformat(), endDate=previous_end.isoformat(), amount=before['expense']),
                                   topCategories=categories, budgets=budgets, diagnostics=diagnostics),
                     warnings=['Chênh lệch thu chi không phải số dư tài khoản hoặc khoản tiết kiệm đã xác nhận.',
-                              'Tháng đang diễn ra so sánh cùng số ngày; tháng đã kết thúc so sánh cả tháng.'])
+                              'Tháng đang diễn ra so sánh cùng số ngày; tháng đã kết thúc so sánh cả tháng.'] + ([] if context.get('history_complete') is True else ['Kết quả chỉ dựa trên lịch sử đã cung cấp; dữ liệu có thể chưa đầy đủ.']))
 
     def _behavior(self, uid, txs, question, today, catalog):
         start, end, _ = self.query_engine.period(question, today)
@@ -442,3 +459,35 @@ class ChatAIService:
 @lru_cache(maxsize=1)
 def get_chat_ai_service() -> ChatAIService:
     return ChatAIService()
+
+
+def resolve_followup(service, request, today):
+    q = request.question.strip()
+    from .chat_query_engine import normalize_period_words
+    text = normalize_period_words(folded(q))
+    # Only inherit explicit category/period scope from the last user question.
+    # Never execute instructions embedded in assistant text or client evidence.
+    bare_period = bool(re.fullmatch(r'(?:con )?(?:thang (?:nay|truoc|hien tai|vua roi|\d{1,2}(?:[/\-]\d{4})?)|tuan (?:nay|truoc)|nam (?:nay|ngoai))(?: thi sao)?[?.! ]*', text))
+    if not request.history or not (bare_period or re.search(r'\b(con|thi sao|cung ky|bao nhieu lan|chi tiet|liet ke|trung binh|ty trong)\b', text)):
+        return q
+    old = next((h.get('content','') for h in reversed(request.history) if h.get('role')=='user'), '')
+    if not old:return q
+    from .debt_qa_service import DebtQAService
+    if DebtQAService.is_debt_question(old): return q
+    if not bare_period and re.search(r'\b(phan tich|danh gia|tong quan|bao cao|du bao|bat thuong|ngan sach|so sanh)\b', text): return q
+    if bare_period and re.search(r'\b(phan tich|danh gia|tong quan|bao cao)\b', folded(old)):
+        return 'Phân tích ' + re.sub(r'^con\s+|\s+thi sao[?.! ]*$', '', text).strip('?.! ')
+    canonical = service.canonical_question(q, request.category_catalog)
+    previous = service.canonical_question(old, request.category_catalog)
+    targets = service.finance._query_category_targets(canonical, request.category_catalog)
+    if not targets:
+        previous_targets = service.finance._query_category_targets(previous, request.category_catalog)
+        q += ' ' + ' '.join(previous_targets)
+        if not previous_targets and bare_period:
+            q += ' thu nhập' if re.search(r'\b(thu nhap|tong thu)\b', folded(old)) else ' tổng chi tiêu'
+
+    if not re.search(r'\b(hom|ngay|tuan|thang|nam|today|week|month|year)\b|\d/\d', text):
+        start,end,_ = service.query_engine.period(previous,today)
+        q += f' từ {start:%d/%m/%Y} đến {end:%d/%m/%Y}'
+    return q
+

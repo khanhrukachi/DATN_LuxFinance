@@ -20,18 +20,18 @@ class Endpoints(unittest.IsolatedAsyncioTestCase):
         await self.client.aclose()
     def login(self):app.dependency_overrides[authenticated_uid]=lambda:UID
     async def test_missing_auth_all_personal_routes(self):
-        paths=[r.path for r in app.routes if 'POST' in getattr(r,'methods',set())]
+        paths=[r.path for r in app.routes if 'POST' in getattr(r,'methods',set()) and not r.path.startswith('/api/v1/admin/')]
         for path in paths:
             with self.subTest(path=path):self.assertEqual((await self.client.post(path,json=BODY)).status_code,401)
     async def test_uid_mismatch(self):
         self.login()
-        for path in [r.path for r in app.routes if 'POST' in getattr(r,'methods',set())]:
+        for path in [r.path for r in app.routes if 'POST' in getattr(r,'methods',set()) and not r.path.startswith('/api/v1/admin/')]:
             with self.subTest(path=path):
                 r=await self.client.post(path,params={'user_id':'intruder'},json={**BODY,'user_id':'intruder'})
                 self.assertEqual(r.status_code,403,r.text)
     async def test_all_personal_endpoints(self):
         self.login()
-        for path in [r.path for r in app.routes if 'POST' in getattr(r,'methods',set())]:
+        for path in [r.path for r in app.routes if 'POST' in getattr(r,'methods',set()) and not r.path.startswith('/api/v1/admin/')]:
             with self.subTest(path=path):
                 body={**BODY,'advisor_context':{'use_lstm':False},'transaction':TX[0],'history':TX,'include_models':False}
                 if path.endswith('/chat/ask') or path.endswith('/insights/ask'):body.pop('history')

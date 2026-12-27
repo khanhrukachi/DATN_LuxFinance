@@ -117,6 +117,19 @@ pip install -r requirements.txt
 python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 ---
 
+---
+### Chạy server admin backend
+
+source .venv/Scripts/activate
+export AI_ANALYSIS_API_BASE_URL="https://datn-luxfinance.onrender.com"
+export GOOGLE_APPLICATION_CREDENTIALS='E:/DATN/Admin/firebase-service-account.json'
+GOOGLE_APPLICATION_CREDENTIALS=E:/DATN/Admin/firebase-service-account.json
+AI_ANALYSIS_API_BASE_URL=https://datn-luxfinance.onrender.com
+
+python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+---
+
+
 ### 3️⃣ Chạy ứng dụng Flutter
 
 ### Xóa cài đặt dependencies

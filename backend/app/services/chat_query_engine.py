@@ -7,6 +7,33 @@ from datetime import date, timedelta
 from .category_taxonomy import LABELS, PARENT_CATEGORIES, build_catalog
 
 
+def normalize_period_words(q):
+    q = re.sub(r'\bthang\s+(?:hien tai|hien nay|dang dien ra|nay gio)\b', 'thang nay', q)
+    q = re.sub(r'\bthang\s+(?:vua roi|vua qua|lien truoc|roi)\b', 'thang truoc', q)
+    return q
+
+
+def month_mentions(q, today):
+    """Ordered month references, including mixed relative/absolute comparisons."""
+    q = normalize_period_words(q)
+    pattern = r'\b(?:thang|month)\s+(nay|truoc|\d{1,2})(?:\s*[/\-]\s*(\d{4})|\s+nam\s+(\d{4}))?\b'
+    result = []
+    for m in re.finditer(pattern, q):
+        token, y1, y2 = m.groups()
+        if token == 'nay':
+            start = today.replace(day=1)
+        elif token == 'truoc':
+            start = (today.replace(day=1)-timedelta(days=1)).replace(day=1)
+        else:
+            month = int(token)
+            if not 1 <= month <= 12:
+                raise ValueError('Tháng phải từ 1 đến 12.')
+            start = date(int(y1 or y2 or today.year), month, 1)
+        end = date(start.year, start.month, calendar.monthrange(start.year, start.month)[1])
+        result.append((start, min(end, today) if start <= today <= end else end))
+    return result
+
+
 def money(n):
     return f'{n:,.0f}'.replace(',', '.') + ' đ'
 
@@ -20,6 +47,7 @@ class ChatQueryEngine:
         return item.get('display_name') or LABELS.get(cid) or PARENT_CATEGORIES.get(cid, {}).get('label') or cid
 
     def period(self, q, today):
+        q = normalize_period_words(q)
         if re.search(r'\b(tat ca|toan bo|all time|ever)\b', q):
             return date(1900, 1, 1), today, 'all'
         month_validation = re.search(r'\b(?:thang|month)\s+(\d+)\b', q)
@@ -80,6 +108,7 @@ class ChatQueryEngine:
         return items, direction
 
     def answer(self, q, txs, today, catalog, context):
+        q = normalize_period_words(q)
         targets = self.finance._query_category_targets(q, catalog)
         # Semantic requests for category definitions do not require transactions.
         if re.search(r'\b(la gi|gom|bao gom|danh sach danh muc|co nhung|thuoc nhom|thuoc danh muc|category list)\b', q):
@@ -101,7 +130,7 @@ class ChatQueryEngine:
         if re.search(r'\b(phan tich sau|suc khoe tai chinh|financial health)\b', q):
             return None
         normalized, diagnostics = self.finance._normalized(txs, today, catalog)
-        comparison = bool(re.search(r'\b(so sanh|so voi|voi nhau|tang|giam|compare|versus)\b', q))
+        comparison = bool(re.search(r'\b(so sanh|so voi|voi nhau|tang|giam|compare|versus)\b', q)) or len(month_mentions(q,today)) >= 2 and bool(re.search(r'\b(voi|so|va)\b',q))
         if comparison:
             return self.compare(q, normalized, today, catalog, targets, diagnostics)
         supported = targets or re.search(r'\b(bao nhieu|tong|thong ke|tong quan|phan tich|bao cao|danh gia|nhieu nhat|cao nhat|lon nhat|it nhat|thap nhat|trung binh|binh quan|ty trong|ti le|ty le|chiem|liet ke|chi tiet|gan nhat|may lan|so lan|bao lan|giao dich|thu|chi|thu nhap|tieu|spending|income|expense)\b', q)
@@ -168,6 +197,12 @@ class ChatQueryEngine:
             intent = 'transaction_details'
             for t in evidence['transactions']:
                 lines.append(f'• {t["dateTime"][:16].replace("T"," ")}: {t["categoryName"]}, {money(t["money"])}, {t["note"]}.')
+        if items and direction == 'expense' and not re.search(r'\b(liet ke|chi tiet|gan nhat)\b', q):
+            days = max(1, (end-start).days+1) if kind != 'all' else max(1, (end-min(t.date_time.date() for t in items)).days+1)
+            largest = max(items, key=lambda t: abs(t.money))
+            evidence.update(dailyAverage=round(outflow/days,2), largestExpense=round(abs(largest.money)))
+            if intent != 'category_average':
+                lines.append(f'Bình quân {money(outflow/days)}/ngày; khoản chi lớn nhất {money(abs(largest.money))} ({self.label(largest.category_id,catalog)}).')
         if not items:
             lines.append('Không có giao dịch được ghi nhận khớp kỳ và danh mục này.')
         return self.reply(intent,'\n'.join(lines),evidence,period=dict(type=kind,startDate=start.isoformat(),endDate=end.isoformat()))
@@ -188,7 +223,7 @@ class ChatQueryEngine:
 
     def compare(self,q,normalized,today,catalog,targets,diagnostics):
         # Compare distinct categories in the same selected period, not against last month.
-        periods = re.findall(r'\b(?:thang|month)\s+(\d{1,2})(?:\s*[/\-]\s*(\d{4})|\s+nam\s+(\d{4}))?\b',q)
+        periods = month_mentions(q, today)
         start,end,kind=self.period(q,today)
         if len(targets)>=2 and not re.search(r'thang truoc|tuan truoc|nam ngoai|cung ky',q) and len(periods)<2:
             rows=[]
@@ -212,12 +247,9 @@ class ChatQueryEngine:
                     lines.append('Hai danh mục có tổng số tiền bằng nhau.')
             warnings=['Hai phạm vi có giao dịch trùng nhau; không cộng dồn các dòng so sánh.'] if overlap else []
             return self.reply('category_comparison','\n'.join(lines),evidence,period=dict(startDate=start.isoformat(),endDate=end.isoformat()),warnings=warnings)
-        if len(periods)>=2:
-            def bounds(values):
-                mm=int(values[0]);yy=int(values[1] or values[2] or today.year)
-                a=date(yy,mm,1);b=date(yy,mm,calendar.monthrange(yy,mm)[1])
-                return a,min(b,today) if yy==today.year and mm==today.month else b
-            start,end=bounds(periods[0]);prev_start,prev_end=bounds(periods[1])
+        if len(periods) >= 2:
+            start,end = periods[0]
+            prev_start,prev_end = periods[1]
         elif kind=='week':
             if 'tuan truoc' in q and 'tuan nay' in q:start=today-timedelta(days=today.weekday());end=today
             prev_end=start-timedelta(days=1);prev_start=prev_end-timedelta(days=6)
@@ -236,8 +268,11 @@ class ChatQueryEngine:
             prev_end=start-timedelta(days=1);prev_start=prev_end.replace(day=1)
         same_days='cung ky' in q or 'cung so ngay' in q
         # Default to equally elapsed days when comparing an ongoing current period.
-        if end==today and not re.search(r'ca thang|ca tuan|ca nam|toan bo ky',q):same_days=True
-        if same_days:prev_end=min(prev_end,prev_start+timedelta(days=(end-start).days))
+        if (end==today or prev_end==today) and not re.search(r'ca thang|ca tuan|ca nam|toan bo ky',q):same_days=True
+        if same_days:
+            days = min((end-start).days, (prev_end-prev_start).days)
+            end = start+timedelta(days=days)
+            prev_end = prev_start+timedelta(days=days)
         if start > today or prev_start > today:
             return self.reply('period_clarification','Kỳ so sánh chưa diễn ra. Hãy chọn kỳ có dữ liệu thực tế.',needs=['recorded_period'])
         current,direction=self.select(normalized,q,catalog,targets,start,end)
@@ -245,6 +280,11 @@ class ChatQueryEngine:
         a=sum(abs(t.money) for t in current);b=sum(abs(t.money) for t in previous);delta=a-b
         percent=round(delta/b*100,2) if b else None
         lines=[f'Kỳ {start:%d/%m/%Y}–{end:%d/%m/%Y}: {money(a)}; kỳ {prev_start:%d/%m/%Y}–{prev_end:%d/%m/%Y}: {money(b)}.',f'{"Tăng" if delta>0 else "Giảm" if delta<0 else "Không đổi"} {money(abs(delta))}'+(f' ({abs(percent)}%).' if percent is not None else '; kỳ đối chiếu bằng 0 nên không tính %.')]
+        if direction == 'both':
+            for label, sign in [('Thu vào', 1), ('Chi ra', -1)]:
+                av = sum(abs(t.money) for t in current if t.money*sign > 0)
+                bv = sum(abs(t.money) for t in previous if t.money*sign > 0)
+                lines.append(f'{label}: {money(av)} so với {money(bv)}; chênh lệch {money(av-bv)}.')
         rows={};parent='danh muc cha' in q
         for side,items in [('current',current),('previous',previous)]:
             for t in items:

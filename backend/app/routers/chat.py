@@ -26,25 +26,8 @@ class ChatRequest(BaseModel):
 
 
 def resolve_followup(service, request, today):
-    from ..services.chat_ai_service import folded
-    import re
-    q = request.question.strip()
-    text = folded(q)
-    # Only inherit explicit category/period scope from the last user question.
-    # Never execute instructions embedded in assistant text or client evidence.
-    if not request.history or not re.search(r'\b(con|thi sao|cung ky|bao nhieu lan|chi tiet|liet ke|trung binh|ty trong)\b', text):
-        return q
-    old = next((h.get('content','') for h in reversed(request.history) if h.get('role')=='user'), '')
-    if not old:return q
-    canonical = service.canonical_question(q, request.category_catalog)
-    previous = service.canonical_question(old, request.category_catalog)
-    targets = service.finance._query_category_targets(canonical, request.category_catalog)
-    if not targets:
-        q += ' ' + ' '.join(service.finance._query_category_targets(previous, request.category_catalog))
-    if not re.search(r'\b(hom|ngay|tuan|thang|nam|today|week|month|year)\b|\d/\d', text):
-        start,end,_ = service.query_engine.period(previous,today)
-        q += f' từ {start:%d/%m/%Y} đến {end:%d/%m/%Y}'
-    return q
+    from ..services.chat_ai_service import resolve_followup as resolve
+    return resolve(service, request, today)
 
 
 @router.post('/ask')
@@ -96,12 +79,12 @@ async def ask(request: ChatRequest, raw_request: Request, uid: str = Depends(aut
 
 @router.get('/capabilities')
 def capabilities():
-    return {'status':'ok','revision':'finance_category_chat_v5_bilingual','languages':['vi','en'],'currency':'VND',
+    return {'status':'ok','revision':'finance_category_chat_v6_bilingual','languages':['vi','en'],'currency':'VND',
             'capabilities':['category_definition','category_summary','category_average',
               'category_share','category_comparison','period_comparison','transaction_details',
               'budget_status','spending_forecast','behavior_analysis','anomaly_analysis',
               'financial_recommendations','payment_capacity'],
             'forecastDays':{'min':1,'max':30},'maxTransactions':10000,
-            'debtRevision':'debt_qa_v2_bilingual','debtLanguages':['vi','en'],'debtSource':'authenticated_firestore',
+            'debtRevision':'debt_qa_v3_bilingual','debtLanguages':['vi','en'],'debtSource':'authenticated_firestore',
             'debtCapabilities':['totals','people','person_balance','payments','payment_count','last_payment','due_dates','overdue','upcoming','settled','partial','unpaid','no_due_date','ranking','wallet_capacity','historical_balance','followups'],
             'debtWrites':False,'debtMaxRecords':10000}
