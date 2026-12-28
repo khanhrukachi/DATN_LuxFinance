@@ -71,7 +71,6 @@ class ChatWelcome extends StatelessWidget {
           ('Tôi đang nợ ai?','Who do I owe money to?',Icons.receipt_long),
           ('Phân tích hành vi chi tiêu','Analyze my spending behavior',Icons.insights),
           ('Kiểm tra giao dịch bất thường','Check unusual transactions',Icons.warning_amber),
-          ('Lập kế hoạch tiết kiệm','Create a savings plan',Icons.savings),
           ('Số dư và thu nhập tháng này','Balance and income this month',Icons.account_balance_wallet),
         ]) ChatSuggestionTile(title: Localizations.localeOf(context).languageCode == 'en' ? item.$2 : item.$1, icon: item.$3, onTap: () => onSend(Localizations.localeOf(context).languageCode == 'en' ? item.$2 : item.$1)),
         ChatSuggestionTile(
