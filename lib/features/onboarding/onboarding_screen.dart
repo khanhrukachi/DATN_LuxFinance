@@ -55,7 +55,7 @@ class _OnBoardingPageState extends State<OnBoardingPage> {
     {
       "image": "assets/intro/util.jpg",
       "title": "main_shortcuts",
-      "content": "edit_personal_information_and_other_settings",
+      "content": "personal_settings",
     },
   ];
 

@@ -35,6 +35,8 @@
   "please_select_budget_type": "Please select a budget type",
   "please_enter_budget_limit": "Please enter a budget limit",
   "budget_limit_must_be_greater_than_zero": "Budget limit must be greater than zero",
+  "utilities_description": "Tools and utilities for financial management",
+  "personal_settings": "Personal Information & Settings",
   "edit_budget": "Edit budget",
   "budget_info": "Budget information",
   "select_category": "Select category",
