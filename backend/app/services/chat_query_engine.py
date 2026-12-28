@@ -381,7 +381,10 @@ class ChatQueryEngine:
         for row in rows.values():
             row['change']=row['currentAmount']-row['previousAmount']
             row['changePercent']=round(row['change']/row['previousAmount']*100,2) if row['previousAmount'] else None
-        return self.reply('period_comparison','\n'.join(lines),dict(current=dict(amount=a,**ct,startDate=start.isoformat(),endDate=end.isoformat(),transactionCount=len(current)),previous=dict(amount=b,**pt,startDate=prev_start.isoformat(),endDate=prev_end.isoformat(),transactionCount=len(previous)),change=delta,changePercent=percent,metrics=metrics,chartMetrics=chart_metrics,categories=list(rows.values()),direction=direction,diagnostics=diagnostics),warnings=['So sánh cùng số ngày đã diễn ra.' if same_days else 'Hai kỳ có thể có độ dài khác nhau.'])
+        # Named metrics already contain the values for each period. Do not emit
+        # a redundant generic amount series for single-metric comparisons.
+        legacy_amount = {'amount': None} if direction == 'both' else {}
+        return self.reply('period_comparison','\n'.join(lines),dict(current=dict(**legacy_amount,**ct,startDate=start.isoformat(),endDate=end.isoformat(),transactionCount=len(current)),previous=dict(**legacy_amount,**pt,startDate=prev_start.isoformat(),endDate=prev_end.isoformat(),transactionCount=len(previous)),change=delta,changePercent=percent,metrics=metrics,chartMetrics=chart_metrics,categories=list(rows.values()),direction=direction,diagnostics=diagnostics),warnings=['So sánh cùng số ngày đã diễn ra.' if same_days else 'Hai kỳ có thể có độ dài khác nhau.'])
 
     @staticmethod
     def reply(intent,answer,evidence=None,period=None,needs=None,warnings=None):
