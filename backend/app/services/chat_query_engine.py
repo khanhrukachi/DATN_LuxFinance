@@ -356,6 +356,11 @@ class ChatQueryEngine:
             return dict(current=a,previous=b,change=a-b,changePercent=round((a-b)/abs(b)*100,2) if b > 0 and not (key == 'net' and a < 0) else None)
         keys = ('income','expense','net') if direction == 'both' else (direction,)
         metrics = {key: change_for(key) for key in keys}
+        # Expose only requested series, even when their values are zero.
+        # Unrequested metrics must be absent, not zero-valued chart series.
+        chart_metrics = [key for key in keys if key != 'net']
+        ct = {key: ct[key] for key in keys}
+        pt = {key: pt[key] for key in keys}
         labels = {'income':'Thu vào','expense':'Chi tiêu','net':'Chênh lệch thu chi'}
         lines = [f'So sánh kỳ {start:%d/%m/%Y}–{end:%d/%m/%Y} với kỳ {prev_start:%d/%m/%Y}–{prev_end:%d/%m/%Y}:']
         for key,m in metrics.items():
@@ -376,7 +381,7 @@ class ChatQueryEngine:
         for row in rows.values():
             row['change']=row['currentAmount']-row['previousAmount']
             row['changePercent']=round(row['change']/row['previousAmount']*100,2) if row['previousAmount'] else None
-        return self.reply('period_comparison','\n'.join(lines),dict(current=dict(amount=a,**ct,startDate=start.isoformat(),endDate=end.isoformat(),transactionCount=len(current)),previous=dict(amount=b,**pt,startDate=prev_start.isoformat(),endDate=prev_end.isoformat(),transactionCount=len(previous)),change=delta,changePercent=percent,metrics=metrics,categories=list(rows.values()),direction=direction,diagnostics=diagnostics),warnings=['So sánh cùng số ngày đã diễn ra.' if same_days else 'Hai kỳ có thể có độ dài khác nhau.'])
+        return self.reply('period_comparison','\n'.join(lines),dict(current=dict(amount=a,**ct,startDate=start.isoformat(),endDate=end.isoformat(),transactionCount=len(current)),previous=dict(amount=b,**pt,startDate=prev_start.isoformat(),endDate=prev_end.isoformat(),transactionCount=len(previous)),change=delta,changePercent=percent,metrics=metrics,chartMetrics=chart_metrics,categories=list(rows.values()),direction=direction,diagnostics=diagnostics),warnings=['So sánh cùng số ngày đã diễn ra.' if same_days else 'Hai kỳ có thể có độ dài khác nhau.'])
 
     @staticmethod
     def reply(intent,answer,evidence=None,period=None,needs=None,warnings=None):
