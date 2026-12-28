@@ -103,18 +103,21 @@ class ChatQueryEngine:
                 return d, d, 'day'
         return self.finance._select_period_from_question(q, today)
 
-    def select(self, normalized, q, catalog, targets, start, end):
+    def select(self, normalized, q, catalog, targets, start, end, raw_scope=None):
         items = self.finance._within(normalized, start, end)
         if targets:
             items = [t for t in items if self.finance._category_query_match(q, t, catalog, targets)]
-        # Category scope wins over generic verbs: "thu chi lương" stays salary.
+        # Resolve direction from original wording, not canonical category IDs.
+        _, income, expense = requested_metrics(raw_scope or q)
         direction = 'both'
-        if re.search(r'\b(thu chi|dong tien|cashflow)\b', q) or all(requested_metrics(q)[1:]):
+        if income and expense:
             direction = 'both'
-        elif re.search(r'\b(thu nhap|tong thu|khoan thu|thu vao|nguon thu|tien vao|kiem duoc|kiem tien|thu duoc|thu ve|tien thu|income|salary|earn|earned|earnings|nhan)\b', q):
+        elif income:
             direction = 'income'
-        elif re.search(r'\b(chi tieu|tong chi|da chi|chi ra|tieu|expense|spending)\b', q):
+        elif expense or re.search(r'\b(da chi|tieu|expense|spending)\b', raw_scope or q):
             direction = 'expense'
+        elif re.search(r'\b(nguon thu|kiem duoc|kiem tien|thu duoc|thu ve|tien thu|salary|earn|earned|nhan)\b', raw_scope or q):
+            direction = 'income'
         elif targets:
             incoming = {'income', 'salary', 'borrow', 'debt_collection', 'earn_profit', 'other_income'}
             direction = 'income' if all(t in incoming for t in targets) else 'expense'
@@ -131,6 +134,8 @@ class ChatQueryEngine:
         scope = raw_scope or q
         targets = self.finance._query_category_targets(q, catalog)
         balance, income, expense = requested_metrics(scope)
+        if (income or expense) and not set(targets) - {'income', 'expense'}:
+            targets = []
         # Generic combined totals must not be narrowed to the income category.
         specialized = re.search(r'\b(so sanh|so voi|compare|du bao|du doan|forecast|predict|bat thuong|anomaly|goi y|tu van|hanh vi|thoi quen|phan cum|trung binh|binh quan|ty trong|chi tiet|liet ke|nhieu nhat|it nhat|theo danh muc|phan tich|bao cao|tong quan|danh gia|ngan sach|han muc|budget|du tien|du tra|afford|co the mua)\b', scope)
         if not specialized and (is_balance_request(scope) or (income and expense and not set(targets) - {'income', 'expense'})):
@@ -157,14 +162,14 @@ class ChatQueryEngine:
         normalized, diagnostics = self.finance._normalized(txs, today, catalog)
         comparison = bool(re.search(r'\b(so sanh|so voi|voi nhau|tang|giam|compare|versus)\b', q)) or len(month_mentions(q,today)) >= 2 and bool(re.search(r'\b(voi|so|va)\b',q))
         if comparison:
-            return self.compare(q, normalized, today, catalog, targets, diagnostics)
+            return self.compare(q, normalized, today, catalog, targets, diagnostics, raw_scope=scope)
         supported = targets or re.search(r'\b(bao nhieu|tong|thong ke|tong quan|phan tich|bao cao|danh gia|nhieu nhat|cao nhat|lon nhat|it nhat|thap nhat|trung binh|binh quan|ty trong|ti le|ty le|chiem|liet ke|chi tiet|gan nhat|may lan|so lan|bao lan|giao dich|thu|chi|thu nhap|tieu|spending|income|expense)\b', q)
         if not supported:
             return None
         start, end, kind = self.period(q, today)
         if end < start or start > today:
             return self.reply('period_clarification', 'Kỳ này chưa có dữ liệu thực tế hoặc khoảng ngày không hợp lệ.', needs=['recorded_period'])
-        items, direction = self.select(normalized, q, catalog, targets, start, end)
+        items, direction = self.select(normalized, q, catalog, targets, start, end, raw_scope=scope)
         # Explicit note/merchant search; never silently interpret a category as a merchant.
         search = re.search(r'(?:ghi chu|mon|dia diem|tai|o)\s*[\":]?\s*"([^"]+)"', q)
         if search:
@@ -207,7 +212,7 @@ class ChatQueryEngine:
             for row in rows[:10]:
                 lines.append(f'• {row["categoryName"]}: {money(row["amount"])} ({row["sharePercent"]}% trong phạm vi đang hỏi), {row["transactionCount"]} giao dịch.')
         if re.search(r'\b(ty trong|ti le|ty le|chiem)\b', q) and targets:
-            all_items,_ = self.select(normalized,q,catalog,[],start,end)
+            all_items,_ = self.select(normalized,q,catalog,[],start,end,raw_scope=scope)
             denominator = sum(abs(t.money) for t in all_items)
             share = round(amount/denominator*100,2) if denominator else None
             evidence.update(sharePercent=share, denominator=round(denominator))
@@ -265,7 +270,7 @@ class ChatQueryEngine:
                 evidence['expense'] = round(outflow)
                 lines.append(f'• Tổng chi ra: {money(outflow)}.')
             if income and expense:
-                evidence.update(net=round(inflow-outflow), direction='both', amount=round(inflow+outflow))
+                evidence.update(net=round(inflow-outflow), direction='both', amount=None)
                 lines.append(f'• Chênh lệch thu chi: {money(inflow-outflow)} (không phải số dư ví).')
             evidence.update(transactionCount=len(items), diagnostics=diagnostics)
         return self.reply('financial_metrics', '\n'.join(lines), evidence,
@@ -285,7 +290,7 @@ class ChatQueryEngine:
         lines=[f'• {r["categoryName"]} ({r["categoryId"]})' + (f' — thuộc {self.label(r["parentId"],catalog)}' if r['parentId'] else '') for r in rows]
         return self.reply('category_definition','\n'.join(lines) or 'Không tìm thấy danh mục này trong danh mục hiện tại.',dict(categories=rows))
 
-    def compare(self,q,normalized,today,catalog,targets,diagnostics):
+    def compare(self,q,normalized,today,catalog,targets,diagnostics,raw_scope=None):
         # Compare distinct categories in the same selected period, not against last month.
         periods = month_mentions(q, today)
         start,end,kind=self.period(q,today)
@@ -339,16 +344,29 @@ class ChatQueryEngine:
             prev_end = prev_start+timedelta(days=days)
         if start > today or prev_start > today:
             return self.reply('period_clarification','Kỳ so sánh chưa diễn ra. Hãy chọn kỳ có dữ liệu thực tế.',needs=['recorded_period'])
-        current,direction=self.select(normalized,q,catalog,targets,start,end)
-        previous,_=self.select(normalized,q,catalog,targets,prev_start,prev_end)
-        a=sum(abs(t.money) for t in current);b=sum(abs(t.money) for t in previous);delta=a-b
-        percent=round(delta/b*100,2) if b else None
-        lines=[f'Kỳ {start:%d/%m/%Y}–{end:%d/%m/%Y}: {money(a)}; kỳ {prev_start:%d/%m/%Y}–{prev_end:%d/%m/%Y}: {money(b)}.',f'{"Tăng" if delta>0 else "Giảm" if delta<0 else "Không đổi"} {money(abs(delta))}'+(f' ({abs(percent)}%).' if percent is not None else '; kỳ đối chiếu bằng 0 nên không tính %.')]
+        current,direction=self.select(normalized,q,catalog,targets,start,end,raw_scope=raw_scope)
+        previous,_=self.select(normalized,q,catalog,targets,prev_start,prev_end,raw_scope=raw_scope)
+        def totals(items):
+            income = sum(t.money for t in items if t.money > 0)
+            expense = sum(-t.money for t in items if t.money < 0)
+            return dict(income=round(income), expense=round(expense), net=round(income-expense))
+        ct, pt = totals(current), totals(previous)
+        def change_for(key):
+            a,b = ct[key],pt[key]
+            return dict(current=a,previous=b,change=a-b,changePercent=round((a-b)/abs(b)*100,2) if b > 0 and not (key == 'net' and a < 0) else None)
+        keys = ('income','expense','net') if direction == 'both' else (direction,)
+        metrics = {key: change_for(key) for key in keys}
+        labels = {'income':'Thu vào','expense':'Chi tiêu','net':'Chênh lệch thu chi'}
+        lines = [f'So sánh kỳ {start:%d/%m/%Y}–{end:%d/%m/%Y} với kỳ {prev_start:%d/%m/%Y}–{prev_end:%d/%m/%Y}:']
+        for key,m in metrics.items():
+            delta,percent = m['change'],m['changePercent']
+            lines.append(f'• {labels[key]}: {money(m["current"])} so với {money(m["previous"])}. '
+                         + f'{"Tăng" if delta>0 else "Giảm" if delta<0 else "Không đổi"} {money(abs(delta))}'
+                         + (f' ({abs(percent)}%).' if percent is not None else '; không tính % vì cơ sở so sánh không dương hoặc chênh lệch đổi dấu.'))
         if direction == 'both':
-            for label, sign in [('Thu vào', 1), ('Chi ra', -1)]:
-                av = sum(abs(t.money) for t in current if t.money*sign > 0)
-                bv = sum(abs(t.money) for t in previous if t.money*sign > 0)
-                lines.append(f'{label}: {money(av)} so với {money(bv)}; chênh lệch {money(av-bv)}.')
+            lines.append('Thu và chi được so sánh riêng; chênh lệch thu chi không phải số dư ví.')
+        primary = metrics.get(direction, {})
+        a,b,delta,percent = (primary.get(k) for k in ('current','previous','change','changePercent'))
         rows={};parent='danh muc cha' in q
         for side,items in [('current',current),('previous',previous)]:
             for t in items:
@@ -358,7 +376,7 @@ class ChatQueryEngine:
         for row in rows.values():
             row['change']=row['currentAmount']-row['previousAmount']
             row['changePercent']=round(row['change']/row['previousAmount']*100,2) if row['previousAmount'] else None
-        return self.reply('period_comparison','\n'.join(lines),dict(current=dict(amount=round(a),startDate=start.isoformat(),endDate=end.isoformat(),transactionCount=len(current)),previous=dict(amount=round(b),startDate=prev_start.isoformat(),endDate=prev_end.isoformat(),transactionCount=len(previous)),change=round(delta),changePercent=percent,categories=list(rows.values()),direction=direction,diagnostics=diagnostics),warnings=['So sánh cùng số ngày đã diễn ra.' if same_days else 'Hai kỳ có thể có độ dài khác nhau.'])
+        return self.reply('period_comparison','\n'.join(lines),dict(current=dict(amount=a,**ct,startDate=start.isoformat(),endDate=end.isoformat(),transactionCount=len(current)),previous=dict(amount=b,**pt,startDate=prev_start.isoformat(),endDate=prev_end.isoformat(),transactionCount=len(previous)),change=delta,changePercent=percent,metrics=metrics,categories=list(rows.values()),direction=direction,diagnostics=diagnostics),warnings=['So sánh cùng số ngày đã diễn ra.' if same_days else 'Hai kỳ có thể có độ dài khác nhau.'])
 
     @staticmethod
     def reply(intent,answer,evidence=None,period=None,needs=None,warnings=None):

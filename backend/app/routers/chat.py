@@ -90,7 +90,7 @@ async def ask(request: ChatRequest, raw_request: Request, uid: str = Depends(aut
 
 @router.get('/capabilities')
 def capabilities():
-    return {'status':'ok','revision':'finance_category_chat_v7_bilingual','languages':['vi','en'],'currency':'VND',
+    return {'status':'ok','revision':'finance_category_chat_v8_bilingual','languages':['vi','en'],'currency':'VND',
             'capabilities':['category_definition','category_summary','category_average',
               'category_share','category_comparison','period_comparison','transaction_details',
               'budget_status','financial_metrics','wallet_balance','spending_forecast','behavior_analysis','anomaly_analysis',

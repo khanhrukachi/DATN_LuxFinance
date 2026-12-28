@@ -13,5 +13,3 @@ python -m compileall -q app main.py
 python -m unittest -v tests_chat_regression tests_chat_metrics_v7
 python -m unittest -v tests_http
 python -m uvicorn main:app --host 127.0.0.1 --port 8000
-
-30/30 tests offline đã chạy đạt; compileall đạt. tests_http không chạy được vì thiếu firebase-admin trong môi trường kiểm tra. Chưa đọc Firebase thật hoặc deploy Render, chưa chạy tích hợp Flutter. Kiểm tra /api/v1/chat/capabilities revision finance_category_chat_v7_bilingual sau deploy.

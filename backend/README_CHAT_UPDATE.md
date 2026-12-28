@@ -20,9 +20,3 @@ python -m unittest -v tests_chat_regression
 python -m unittest -v tests_http
 python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
-
-Đã chạy compileall và 17/17 kiểm thử hồi quy offline bằng mã service thật và dữ liệu tổng hợp, tham chiếu ngày 27/12/2026 (không phải ngày hard-code trong runtime). Xem TEST_RESULTS.txt. HTTP suite chưa chạy được trong môi trường bàn giao do thiếu `firebase-admin`. TensorFlow cũng không có trong môi trường kiểm tra; không xác minh việc huấn luyện, Firebase thật, Render hoặc ứng dụng Flutter. Các chức năng chat vẫn là phân tích intent theo quy tắc, không phải LLM tổng quát. Khả năng trả lời phụ thuộc dữ liệu giao dịch/catalog/history mà Flutter gửi; riêng công nợ lấy trực tiếp Firestore. Nếu câu hỏi về tháng 9 mà payload chỉ chứa tháng 12, backend không thể tạo ra dữ liệu tháng 9.
-
-Kiểm tra `/api/v1/chat/capabilities` sau deploy: `revision=finance_category_chat_v6_bilingual`, `debtRevision=debt_qa_v3_bilingual`. Nếu vẫn thấy v5/v2 thì server đang chạy bản cũ.
-
-Bảo mật: không đưa service-account.json vào repo. Khóa đã từng được gửi trong cuộc trò chuyện nên hãy thay khóa trên Firebase/Google Cloud, cập nhật Render Secret Files, rồi vô hiệu hóa khóa cũ.

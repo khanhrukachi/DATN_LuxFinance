@@ -125,7 +125,7 @@ class ChatAIService:
         result.setdefault('needsInput', [])
         result.setdefault('evidence', {})
         result['warnings'] = list(dict.fromkeys(str(w) for w in result['warnings'] if w))
-        result['serviceRevision'] = 'finance_category_chat_v7_bilingual'
+        result['serviceRevision'] = 'finance_category_chat_v8_bilingual'
         return localize_result(result, response_language)
 
     def _answer(self, *, user_id: str, question: str, transactions: list,
@@ -465,8 +465,8 @@ def resolve_followup(service, request, today):
     q = request.question.strip()
     from .chat_query_engine import normalize_period_words
     text = normalize_period_words(folded(q))
-    from .chat_query_engine import is_balance_request
-    if is_balance_request(text): return q
+    from .chat_query_engine import is_balance_request, requested_metrics
+    if is_balance_request(text) or all(requested_metrics(text)[1:]): return q
     # Only inherit explicit category/period scope from the last user question.
     # Never execute instructions embedded in assistant text or client evidence.
     bare_period = bool(re.fullmatch(r'(?:con )?(?:thang (?:nay|truoc|hien tai|vua roi|\d{1,2}(?:[/\-]\d{4})?)|tuan (?:nay|truoc)|nam (?:nay|ngoai))(?: thi sao)?[?.! ]*', text))

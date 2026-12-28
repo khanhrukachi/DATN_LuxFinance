@@ -363,6 +363,13 @@ def english_answer(result: dict[str, Any]) -> str:
         return f"From {period}, you recorded {_money(amount)} in {label} for {scope} across {count} transaction(s)."
     if intent in {"period_comparison", "category_comparison", "spending_period_comparison", "income_period_comparison"}:
         current, previous = evidence.get("current") or {}, evidence.get("previous") or {}
+        if evidence.get('metrics'):
+            labels = {'income':'Income','expense':'Expenses','net':'Net cash flow'}
+            lines = [f"Comparison: {current.get('startDate')}–{current.get('endDate')} vs {previous.get('startDate')}–{previous.get('endDate')}."]
+            for key, m in evidence['metrics'].items():
+                change = m['change']; pct = m['changePercent']
+                lines.append(f"• {labels[key]}: {_money(m['current'])} vs {_money(m['previous'])}; {'increased' if change>0 else 'decreased' if change<0 else 'unchanged'} by {_money(abs(change))}" + (f" ({abs(pct):.1f}%)." if pct is not None else "; percentage change is not applicable."))
+            return "\n".join(lines)
         if current or previous:
             current_amount = current.get("amount", current.get("expense", current.get("income", 0)))
             previous_amount = previous.get("amount", previous.get("expense", previous.get("income", 0)))
