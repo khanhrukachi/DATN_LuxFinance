@@ -1,6 +1,7 @@
 """Evidence-based category queries. No generated balances or fabricated records."""
 from __future__ import annotations
 import calendar
+import math
 import re
 from collections import defaultdict
 from datetime import date, timedelta
@@ -11,6 +12,24 @@ def normalize_period_words(q):
     q = re.sub(r'\bthang\s+(?:hien tai|hien nay|dang dien ra|nay gio)\b', 'thang nay', q)
     q = re.sub(r'\bthang\s+(?:vua roi|vua qua|lien truoc|roi)\b', 'thang truoc', q)
     return q
+
+
+def requested_metrics(q):
+    """Detect independent metrics before category canonicalization."""
+    balance = bool(re.search(r'\b(so du|tien con lai|con lai bao nhieu tien|con bao nhieu tien|balance|money left)\b', q))
+    income = bool(re.search(r'\b(thu nhap|tong thu|thu vao|tien vao|income|earnings|thu)\b', q))
+    expense = bool(re.search(r'\b(chi tieu|chi phi|tong chi|chi ra|tien ra|expenses?|spending|chi)\b', q))
+    if re.search(r'\b(thu chi|dong tien|cashflow|cash flow)\b', q):
+        income = expense = True
+    return balance, income, expense
+
+
+def is_balance_request(q):
+    return requested_metrics(q)[0] and not re.search(r'\b(ngan sach|han muc|budget|du bao|du doan|forecast|predict|du tra|du tien|afford|co the mua|so sanh|compare|sau khi|neu|if)\b', q)
+
+
+def valid_balance(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def month_mentions(q, today):
@@ -90,7 +109,7 @@ class ChatQueryEngine:
             items = [t for t in items if self.finance._category_query_match(q, t, catalog, targets)]
         # Category scope wins over generic verbs: "thu chi lương" stays salary.
         direction = 'both'
-        if re.search(r'\b(thu chi|dong tien|cashflow)\b', q):
+        if re.search(r'\b(thu chi|dong tien|cashflow)\b', q) or all(requested_metrics(q)[1:]):
             direction = 'both'
         elif re.search(r'\b(thu nhap|tong thu|khoan thu|thu vao|nguon thu|tien vao|kiem duoc|kiem tien|thu duoc|thu ve|tien thu|income|salary|earn|earned|earnings|nhan)\b', q):
             direction = 'income'
@@ -107,9 +126,15 @@ class ChatQueryEngine:
             items = [t for t in items if t.money > 0] if direction == 'income' else [t for t in items if t.money < 0]
         return items, direction
 
-    def answer(self, q, txs, today, catalog, context):
+    def answer(self, q, txs, today, catalog, context, raw_scope=None):
         q = normalize_period_words(q)
+        scope = raw_scope or q
         targets = self.finance._query_category_targets(q, catalog)
+        balance, income, expense = requested_metrics(scope)
+        # Generic combined totals must not be narrowed to the income category.
+        specialized = re.search(r'\b(so sanh|so voi|compare|du bao|du doan|forecast|predict|bat thuong|anomaly|goi y|tu van|hanh vi|thoi quen|phan cum|trung binh|binh quan|ty trong|chi tiet|liet ke|nhieu nhat|it nhat|theo danh muc|phan tich|bao cao|tong quan|danh gia|ngan sach|han muc|budget|du tien|du tra|afford|co the mua)\b', scope)
+        if not specialized and (is_balance_request(scope) or (income and expense and not set(targets) - {'income', 'expense'})):
+            return self.multi_metrics(q, txs, today, catalog, context, balance, income, expense)
         # Semantic requests for category definitions do not require transactions.
         if re.search(r'\b(la gi|gom|bao gom|danh sach danh muc|co nhung|thuoc nhom|thuoc danh muc|category list)\b', q):
             return self.taxonomy(targets, catalog)
@@ -206,6 +231,45 @@ class ChatQueryEngine:
         if not items:
             lines.append('Không có giao dịch được ghi nhận khớp kỳ và danh mục này.')
         return self.reply(intent,'\n'.join(lines),evidence,period=dict(type=kind,startDate=start.isoformat(),endDate=end.isoformat()))
+
+    def multi_metrics(self, q, txs, today, catalog, context, balance, income, expense):
+        start, end, kind = self.period(q, today)
+        if (income or expense) and (start > today or end < start):
+            return self.reply('period_clarification', 'Kỳ này chưa có dữ liệu thực tế.', needs=['recorded_period'])
+        evidence = {'requestedMetrics': [key for key, enabled in [('balance', balance), ('income', income), ('expense', expense)] if enabled]}
+        lines, needs = [], []
+        if balance:
+            # Current snapshot is not a historical month-end balance.
+            historical = end < today or start > today or bool(re.search(r'\b(cuoi thang|dau thang|cuoi nam|dau nam)\b', q))
+            value = next((context.get(k) for k in ('available_balance', 'current_balance') if valid_balance(context.get(k))), None)
+            evidence['availableBalance'] = None if historical or value is None else round(value)
+            if historical:
+                needs.append('historical_balance')
+                lines.append('Chưa có số dư tại thời điểm được hỏi; số dư hiện tại không thể thay thế số dư lịch sử hoặc tương lai.')
+            elif value is None:
+                needs.append('available_balance')
+                lines.append('Chưa có dữ liệu số dư ví hiện tại. Không thể lấy thu trừ chi để thay thế số dư.')
+            else:
+                evidence.update(balanceSource=context.get('balance_source', 'advisor_context'), balanceAsOf=today.isoformat())
+                lines.append(f'Số dư ví hiện tại: {money(value)}.')
+        if income or expense:
+            normalized, diagnostics = self.finance._normalized(txs, today, catalog)
+            items = self.finance._within(normalized, start, min(end, today))
+            inflow = sum(t.money for t in items if t.money > 0)
+            outflow = sum(abs(t.money) for t in items if t.money < 0)
+            lines.append(f'Từ {start:%d/%m/%Y} đến {min(end,today):%d/%m/%Y}:')
+            if income:
+                evidence['income'] = round(inflow)
+                lines.append(f'• Tổng thu vào: {money(inflow)}.')
+            if expense:
+                evidence['expense'] = round(outflow)
+                lines.append(f'• Tổng chi ra: {money(outflow)}.')
+            if income and expense:
+                evidence.update(net=round(inflow-outflow), direction='both', amount=round(inflow+outflow))
+                lines.append(f'• Chênh lệch thu chi: {money(inflow-outflow)} (không phải số dư ví).')
+            evidence.update(transactionCount=len(items), diagnostics=diagnostics)
+        return self.reply('financial_metrics', '\n'.join(lines), evidence,
+                          period=dict(type=kind,startDate=start.isoformat(),endDate=end.isoformat()), needs=needs)
 
     def taxonomy(self, targets, catalog):
         indexed = build_catalog(catalog)

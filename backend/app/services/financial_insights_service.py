@@ -17,6 +17,7 @@ is never counted as confirmed cash.
 from __future__ import annotations
 
 import calendar
+import math
 import json
 import re
 import statistics
@@ -495,10 +496,25 @@ class FinancialInsightsService:
                 "answer": "Không tìm thấy ngân sách đang hoạt động phù hợp với danh mục/kỳ hỏi.",
                 "needsInput": [], "evidence": {"month": today.strftime("%m/%Y"), "matchedBudgets": 0},
             }
+        # Status predicates are mutually exclusive. Test negatives before positives.
+        if re.search(r'\b(gan vuot|sap vuot|gan cham|sap cham|gan het|sap het|near|almost)\b', text):
+            status_filter = 'near'
+        elif re.search(r'\b(chua vuot|khong vuot|chua qua|khong qua|khong bi vuot|not over|within|under budget)\b', text):
+            status_filter = 'not_over'
+        elif re.search(r'\b(vuot|qua han muc|over budget|exceed)\b', text):
+            status_filter = 'over'
+        elif re.search(r'\b(an toan|con nhieu|safe)\b', text):
+            status_filter = 'safe'
+        else:
+            status_filter = 'all'
         rows = []
+        invalid_count = 0
         for budget in current:
             meta = resolve_category_metadata(budget, category_catalog)
             limit = float(budget.get("limit", budget.get("limitMoney", 0)) or 0)
+            if not math.isfinite(limit) or limit <= 0:
+                invalid_count += 1
+                continue
             if budget.get("spent") is not None:
                 spent = float(budget["spent"])
                 source = "provided_budget_spent"
@@ -516,6 +532,11 @@ class FinancialInsightsService:
                                 and bool(scope.intersection(set(getattr(t, "category_path_ids", []))))]
                 spent = sum(abs(float(t.money)) for t in matching)
                 source = "summed_recorded_transactions"
+            if not math.isfinite(spent) or spent < 0:
+                invalid_count += 1
+                continue
+            usage = spent / limit
+            status = 'over' if spent > limit else 'at_limit' if spent == limit else 'near' if usage >= 0.8 else 'safe'
             category_id = str(meta.get('category_id') or '')
             label = LABELS.get(category_id, PARENT_CATEGORIES.get(category_id, {}).get('label', ''))
             catalog_items = build_catalog(category_catalog)
@@ -531,21 +552,22 @@ class FinancialInsightsService:
                 "category": label, "budgetName": budget_name,
                 "limit": round(limit), "spent": round(spent),
                 "remaining": round(limit - spent), "overBudget": spent > limit,
-                "spentSource": source,
+                "spentSource": source, "status": status, "usedPercent": round(usage * 100, 2),
             })
-        if len(rows) == 1:
-            row = rows[0]
-            if row["overBudget"]:
-                sentence = f"Ngân sách {row['budgetName']} đã vượt hạn mức {abs(row['remaining']):,.0f}đ (đã chi {row['spent']:,.0f}đ trên {row['limit']:,.0f}đ)."
-            else:
-                sentence = f"Ngân sách {row['budgetName']} còn {row['remaining']:,.0f}đ trong hạn mức {row['limit']:,.0f}đ (đã ghi nhận {row['spent']:,.0f}đ)."
-        else:
-            sentence = "Có " + str(len(rows)) + " ngân sách phù hợp: " + "; ".join(
-                f"{r['budgetName']} {'vượt' if r['overBudget'] else 'còn'} {abs(r['remaining']):,.0f}đ"
-                for r in rows) + "."
+        evaluated = len(rows)
+        if status_filter == 'not_over':
+            rows = [r for r in rows if not r['overBudget']]
+        elif status_filter != 'all':
+            rows = [r for r in rows if r['status'] == status_filter]
+        labels = {'over': 'đã vượt', 'near': 'gần vượt (từ 80% đến dưới 100%)', 'not_over': 'chưa vượt', 'safe': 'an toàn (dưới 80%)', 'all': 'phù hợp'}
+        sentence = f"Có {len(rows)} ngân sách {labels[status_filter]}:" if rows else f"Không tìm thấy ngân sách {labels[status_filter]} trong dữ liệu có thể đánh giá."
+        for row in rows:
+            status_label = {'over': 'vượt', 'at_limit': 'đã chạm hạn mức', 'near': 'gần vượt', 'safe': 'chưa vượt'}[row['status']]
+            sentence += f"\n• {row['budgetName']}: {status_label}; đã chi {row['spent']:,.0f}đ / {row['limit']:,.0f}đ ({row['usedPercent']}%); " + (f"vượt {abs(row['remaining']):,.0f}đ." if row['overBudget'] else f"còn {row['remaining']:,.0f}đ.")
         return {"success": True, "intent": "budget_status", "answer": sentence,
                 "period": {"type": "month", "month": today.strftime("%m/%Y")},
-                "evidence": {"budgets": rows}, "needsInput": []}
+                "evidence": {"budgets": rows, "statusFilter": status_filter, "matchedBudgets": len(rows), "evaluatedBudgets": evaluated, "invalidBudgets": invalid_count, "nearThresholdPercent": 80},
+                "warnings": ["Một số ngân sách có hạn mức hoặc số chi không hợp lệ."] if invalid_count else [], "needsInput": []}
 
     def _rent_estimate(self, transactions: Sequence[Any], today: date,
                        category_catalog: Any = None) -> Tuple[Optional[float], str]:

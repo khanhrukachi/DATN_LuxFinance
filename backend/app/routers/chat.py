@@ -63,9 +63,20 @@ async def ask(request: ChatRequest, raw_request: Request, uid: str = Depends(aut
         service = await run_in_threadpool(get_chat_ai_service)
         today = datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date()
         question = resolve_followup(service, request, today)
+        from ..services.chat_ai_service import folded
+        from ..services.chat_query_engine import is_balance_request, valid_balance
+        context = dict(request.advisor_context)
+        if is_balance_request(folded(question)) and not any(valid_balance(context.get(k)) for k in ('available_balance', 'current_balance')):
+            try:
+                from ..services.wallet_balance import read_wallet_balance
+                balance = await run_in_threadpool(read_wallet_balance, uid)
+                if balance is not None:
+                    context.update(available_balance=balance, balance_source='authenticated_firestore_info_money')
+            except Exception:
+                logger.warning('Wallet balance unavailable request_id=%s', request_id)
         result = await run_in_threadpool(service.answer,
             user_id=uid, question=question, transactions=request.transactions,
-            category_catalog=request.category_catalog, advisor_context=request.advisor_context,
+            category_catalog=request.category_catalog, advisor_context=context,
             reference_date=today)
         result.update(requestId=request_id, question=request.question)
         return plain(result)
@@ -79,10 +90,10 @@ async def ask(request: ChatRequest, raw_request: Request, uid: str = Depends(aut
 
 @router.get('/capabilities')
 def capabilities():
-    return {'status':'ok','revision':'finance_category_chat_v6_bilingual','languages':['vi','en'],'currency':'VND',
+    return {'status':'ok','revision':'finance_category_chat_v7_bilingual','languages':['vi','en'],'currency':'VND',
             'capabilities':['category_definition','category_summary','category_average',
               'category_share','category_comparison','period_comparison','transaction_details',
-              'budget_status','spending_forecast','behavior_analysis','anomaly_analysis',
+              'budget_status','financial_metrics','wallet_balance','spending_forecast','behavior_analysis','anomaly_analysis',
               'financial_recommendations','payment_capacity'],
             'forecastDays':{'min':1,'max':30},'maxTransactions':10000,
             'debtRevision':'debt_qa_v3_bilingual','debtLanguages':['vi','en'],'debtSource':'authenticated_firestore',

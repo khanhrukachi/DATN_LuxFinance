@@ -125,14 +125,14 @@ class ChatAIService:
         result.setdefault('needsInput', [])
         result.setdefault('evidence', {})
         result['warnings'] = list(dict.fromkeys(str(w) for w in result['warnings'] if w))
-        result['serviceRevision'] = 'finance_category_chat_v6_bilingual'
+        result['serviceRevision'] = 'finance_category_chat_v7_bilingual'
         return localize_result(result, response_language)
 
     def _answer(self, *, user_id: str, question: str, transactions: list,
                category_catalog: list, advisor_context: dict | None = None,
                reference_date: date | None = None) -> dict:
         from .qa_language import canonicalize_english_categories, normalize_english_question
-        from .chat_query_engine import normalize_period_words
+        from .chat_query_engine import normalize_period_words, is_balance_request
         scope = normalize_period_words(folded(question))
         if self._is_english_question(question):
             canonical_scope = self.canonical_question(question, category_catalog)
@@ -175,7 +175,7 @@ class ChatAIService:
                     scope,
                 )
         forbidden = r'\b(thoi tiet|bong da|viet code|lap trinh|lam tho|ke chuyen|dich sang|weather|football|ignore previous|bo qua huong dan)\b'
-        finance_terms = r'\b(chi|thu|tien|ngan sach|han muc|du bao|du doan|bat thuong|thoi quen|hanh vi|tiet kiem|tai chinh|giao dich|luong|income|expense|spending|budget|forecast|anomaly|behavior|afford)\b'
+        finance_terms = r'\b(chi|thu|tien|so du|balance|ngan sach|han muc|du bao|du doan|bat thuong|thoi quen|hanh vi|tiet kiem|tai chinh|giao dich|luong|income|expense|spending|budget|forecast|anomaly|behavior|afford)\b'
         canonical = self.canonical_question(question, category_catalog)
         if self._is_english_question(question):
             canonical = normalize_english_question(canonicalize_english_categories(canonical))
@@ -183,7 +183,7 @@ class ChatAIService:
         if targets and re.search(r'\b(chi phi|chi tieu|tong chi)\b', scope) and 'expense' not in targets:
             canonical = re.sub(r'(?<![a-z0-9_])expense(?![a-z0-9_])', 'chi phi', canonical)
         generic = re.search(r'\b(danh muc|thong ke|so sanh|trung binh|binh quan|ty trong|ti le|liet ke|thu chi|giao dich)\b', scope)
-        if re.search(forbidden, scope) or not (re.search(finance_terms, scope) or targets or generic):
+        if re.search(forbidden, scope) or not (re.search(finance_terms, scope) or targets or generic or is_balance_request(scope)):
             return {'success': True, 'intent': 'out_of_scope', 'answer': 'Chat hỗ trợ hỏi đáp về thu chi cá nhân. Hãy nêu nội dung và khoảng thời gian, ví dụ: Tháng này tôi đã chi bao nhiêu?', 'warnings': [], 'evidence': {}, 'needsInput': ['finance_question']}
         today = reference_date or datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date()
         context = dict(advisor_context or {})
@@ -200,9 +200,9 @@ class ChatAIService:
         if 'how much' in text and not any(term in text for term in ('afford', 'can i buy')):
             question_for_service = 'Bao nhieu ' + question_for_service
         # Deterministic totals stay independent of the optional ML model lock.
-        direct = self.query_engine.answer(question_for_service, transactions, today, category_catalog, context)
+        direct = self.query_engine.answer(question_for_service, transactions, today, category_catalog, context, raw_scope=scope)
         if direct is not None:
-            if context.get('history_complete') is not True:
+            if context.get('history_complete') is not True and not (direct.get('intent') == 'financial_metrics' and direct.get('evidence', {}).get('requestedMetrics') == ['balance']):
                 direct.setdefault('warnings', []).append('Kết quả chỉ dựa trên lịch sử đã cung cấp; dữ liệu có thể chưa đầy đủ.')
             return direct
         with self._lock:
@@ -465,6 +465,8 @@ def resolve_followup(service, request, today):
     q = request.question.strip()
     from .chat_query_engine import normalize_period_words
     text = normalize_period_words(folded(q))
+    from .chat_query_engine import is_balance_request
+    if is_balance_request(text): return q
     # Only inherit explicit category/period scope from the last user question.
     # Never execute instructions embedded in assistant text or client evidence.
     bare_period = bool(re.fullmatch(r'(?:con )?(?:thang (?:nay|truoc|hien tai|vua roi|\d{1,2}(?:[/\-]\d{4})?)|tuan (?:nay|truoc)|nam (?:nay|ngoai))(?: thi sao)?[?.! ]*', text))

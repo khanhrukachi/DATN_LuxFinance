@@ -55,6 +55,11 @@ EN_CATEGORY_ALIASES = {
 }
 
 _EN_TO_VI = [
+    (r"\b(?:not over|within|under) budget\b", "chua vuot ngan sach"),
+    (r"\b(?:near|almost over|close to exceeding) (?:the |my )?budget\b", "gan vuot ngan sach"),
+    (r"\b(?:over|exceeded|exceed) (?:the |my )?budget\b", "vuot ngan sach"),
+    (r"\b(?:wallet |current |remaining |available )?balance\b", "so du"),
+    (r"\bmoney left\b", "so du con lai"),
     (r"\bcan i afford to pay\b|\bdo i have enough money to pay\b|\bwill i have enough money to pay\b", "toi co du tien tra"),
     (r"\bhow much is left in my budget for\b|\bhow much budget do i have left for\b", "ngan sach con bao nhieu cho"),
     (r"\bdid i go over budget\b|\bdid i exceed my budget\b|\bam i over budget\b", "toi co vuot ngan sach khong"),
@@ -132,7 +137,7 @@ def detect_language(question: str) -> str:
     text = str(question or "").lower()
     if re.search(r"[à-ỹđ]", text):
         return "vi"
-    english_markers = r"\b(what|how|when|where|which|show|list|compare|spent|spend|income|expense|budget|month|week|year|today|yesterday|forecast|predict|anomaly|behavior|behaviour|category|transaction|money|cash|salary|average|most|least|hello|hi|thanks|afford|recommendation|analyze|analyse|debt|loan|borrow|repay|owe|lent|paid|pay|overdue|remaining|enough|utilities)\b"
+    english_markers = r"\b(what|how|when|where|which|show|list|compare|spent|spend|income|expense|budget|month|week|year|today|yesterday|forecast|predict|anomaly|behavior|behaviour|category|transaction|money|cash|salary|average|most|least|hello|hi|thanks|afford|recommendation|analyze|analyse|debt|loan|borrow|repay|owe|lent|paid|pay|overdue|remaining|balance|enough|utilities)\b"
     return "en" if re.search(english_markers, text) else "vi"
 
 
@@ -379,10 +384,23 @@ def english_answer(result: dict[str, Any]) -> str:
             if change is not None:
                 lines.append(f"Change: {_money(abs(change))} {'higher' if change > 0 else 'lower' if change < 0 else 'unchanged'}. ")
             return "\n".join(lines)
+    if intent == "financial_metrics":
+        lines = []
+        if 'balance' in evidence.get('requestedMetrics', []):
+            if evidence.get('availableBalance') is not None:
+                lines.append(f"Current wallet balance: {_money(evidence['availableBalance'])}.")
+            else:
+                lines.append("The requested wallet balance is unavailable; net cash flow is not a substitute.")
+        for key, label in [('income', 'Total inflow'), ('expense', 'Total outflow'), ('net', 'Net cash flow (not wallet balance)')]:
+            if key in evidence:
+                lines.append(f"{label} for {period}: {_money(evidence[key])}.")
+        return "\n".join(lines)
     if intent == "budget_status":
         budgets = evidence.get("budgets") or []
         if not budgets:
-            return "No budget data was provided, so I can’t determine the remaining amount or whether a limit was exceeded."
+            if evidence.get('evaluatedBudgets') is not None:
+                return "No evaluated budgets match the requested status."
+            return "No matching budget data was provided."
         lines = [f"Budget status for {period}:"]
         for row in budgets:
             name = _label(row) if row.get("categoryId") or row.get("category_id") else (row.get("budgetName") or "Budget")
@@ -390,7 +408,8 @@ def english_answer(result: dict[str, Any]) -> str:
             if row.get("overBudget"):
                 lines.append(f"• {name}: over budget by {_money(abs(remaining))}; spent {_money(row.get('spent'))} of {_money(row.get('limit'))}.")
             else:
-                lines.append(f"• {name}: {_money(remaining)} remaining; spent {_money(row.get('spent'))} of {_money(row.get('limit'))}.")
+                status = {'near': 'near limit', 'at_limit': 'at limit', 'safe': 'within limit'}.get(row.get('status'), 'within limit')
+                lines.append(f"• {name}: {status}; {_money(remaining)} remaining; spent {_money(row.get('spent'))} of {_money(row.get('limit'))}.")
         return "\n".join(lines)
     if intent == "period_summary":
         return (f"For {period}: income {_money(evidence.get('cashInflow'))}, expenses {_money(evidence.get('cashOutflow'))}, "

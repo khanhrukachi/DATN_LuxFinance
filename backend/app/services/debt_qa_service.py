@@ -96,7 +96,7 @@ class DebtQAService:
         # "dự báo chi tiêu" must continue to its existing model route.
         if cls.SIGNAL.search(q):return True
         # Do not inherit debt context for a new explicit finance topic.
-        if re.search(r'\b(chi phi|chi tieu|an uong|di chuyen|vui choi|thu nhap|ngan sach|du bao|phan tich|tai chinh|spending|expense|income|budget|forecast)\b',q):return False
+        if re.search(r'\b(chi phi|chi tieu|an uong|di chuyen|vui choi|thu nhap|tong thu|thu chi|so du|balance|ngan sach|du bao|phan tich|tai chinh|spending|expense|income|budget|forecast)\b',q):return False
         prev=cls.previous(history)
         return bool(prev and cls.SIGNAL.search(intent_fold(prev)) and cls.FOLLOWUP.search(q))
     @staticmethod
